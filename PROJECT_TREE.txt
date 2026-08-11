@@ -1,0 +1,29 @@
+radar_rl_project/
+├── README.md
+├── main.py
+├── requirements.txt
+├── configs/
+│   └── default.yaml
+├── radar_rl/
+│   ├── __init__.py
+│   ├── models.py
+│   ├── environment.py
+│   ├── geometry.py
+│   ├── constraints.py
+│   ├── agents.py
+│   ├── rollout.py
+│   ├── training.py
+│   ├── presentation.py
+│   ├── io.py
+│   ├── radar/
+│   │   ├── __init__.py
+│   │   ├── detection.py
+│   │   └── localization.py
+│   └── algorithms/
+│       ├── __init__.py
+│       └── ppo.py
+└── tests/
+    ├── __init__.py
+    ├── test_environment.py
+    ├── test_constraints.py
+    └── test_radar_models.py

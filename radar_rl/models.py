@@ -1,0 +1,218 @@
+"""数据模型。
+
+建议在这里定义：
+- Detector / DetectorConfig
+- Target / TargetConfig
+- RadarState
+- RadarAction
+- TaskConfig
+- RewardConfig
+- TrainingConfig
+"""
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional
+import numpy as np
+
+
+@dataclass
+class Detector:
+    detector_id: int
+    position: np.ndarray
+    speed: float = 0.0
+
+
+@dataclass
+class Target:
+    target_id: int
+    position: np.ndarray
+    threat_radius: float = 0.0
+
+
+@dataclass
+class RadarState:
+    """环境状态；所有位置均为 ``[lon_deg, lat_deg, alt_m]``。"""
+    detector_positions: np.ndarray
+    target_positions: np.ndarray
+    step_index: int = 0
+
+
+@dataclass
+class RadarObservation:
+    """单个雷达 agent 的局部观测。
+
+    所有位置均为 ``[lon_deg, lat_deg, alt_m]``。环境内部可持有完整的
+    :class:`RadarState`，但每个 agent 只应接收自己的 ``RadarObservation``。
+
+    ``visible_target_positions`` 是本雷达在本时刻实际探测到的目标位置；没有
+    探测到目标时为形状 ``(0, 3)`` 的数组。``neighbor_positions`` 仅包含通信或
+    本地传感器允许获得的其他雷达位置，不能默认填入全部探测器的真实位置。
+    ``measurements`` 可承载量测噪声、方位角、距离、SNR 等雷达模型的附加信息。
+    """
+
+    detector_id: int
+    self_position: np.ndarray
+    visible_target_positions: np.ndarray = field(default_factory=lambda: np.empty((0, 3)))
+    visible_target_ids: Optional[np.ndarray] = None
+    neighbor_positions: np.ndarray = field(default_factory=lambda: np.empty((0, 3)))
+    step_index: int = 0
+    measurements: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.detector_id < 0:
+            raise ValueError("detector_id must be non-negative.")
+        self.self_position = np.asarray(self.self_position, dtype=float)
+        if self.self_position.shape != (3,):
+            raise ValueError("RadarObservation.self_position must have shape (3,).")
+        for name in ("visible_target_positions", "neighbor_positions"):
+            positions = np.asarray(getattr(self, name), dtype=float)
+            if positions.ndim != 2 or positions.shape[1] != 3:
+                raise ValueError(f"RadarObservation.{name} must have shape (N, 3).")
+            setattr(self, name, positions)
+        if self.visible_target_ids is not None:
+            self.visible_target_ids = np.asarray(self.visible_target_ids)
+            if self.visible_target_ids.shape != (len(self.visible_target_positions),):
+                raise ValueError("visible_target_ids must contain one ID per visible target.")
+
+
+@dataclass
+class RadarAction:
+    """一台探测器的动作：下一时刻目标位置（对外接口为 LLA）。
+
+    ``destination`` 为 ``[longitude_deg, latitude_deg, altitude_m]``。
+    多探测器协同场景中，环境应收集每个 agent 返回的一个 ``RadarAction``。
+    """
+    destination: np.ndarray
+    reference_lla: Optional[np.ndarray] = None
+    local_destination: Optional[np.ndarray] = None
+
+    def __post_init__(self) -> None:
+        self.destination = np.asarray(self.destination, dtype=float)
+        if self.destination.shape != (3,):
+            raise ValueError("RadarAction.destination must have shape (3,).")
+        if abs(self.destination[1]) > 90.0:
+            raise ValueError("RadarAction latitude must be in [-90, 90] degrees.")
+        if self.reference_lla is not None:
+            self.reference_lla = np.asarray(self.reference_lla, dtype=float)
+            if self.reference_lla.shape != (3,):
+                raise ValueError("RadarAction.reference_lla must have shape (3,).")
+        if self.local_destination is not None:
+            self.local_destination = np.asarray(self.local_destination, dtype=float)
+            if self.local_destination.shape != (3,):
+                raise ValueError("RadarAction.local_destination must have shape (3,).")
+
+    @property
+    def values(self) -> np.ndarray:
+        """Backward-compatible alias for the externally visible LLA destination."""
+        return self.destination
+
+
+@dataclass
+class TaskConfig:
+    num_detectors: int = 3
+    max_steps: int = 100
+    dt: float = 1.0
+
+
+@dataclass
+class DetectionConfig:
+    """Physical parameters for passive single-pulse detection.
+
+    Gains, noise figure, and system loss are specified in dB/dBi at the
+    interface and converted to linear values by ``radar.detection``.
+    """
+
+    peak_power_w: float
+    transmit_gain_dbi: float
+    receive_gain_dbi: float | np.ndarray
+    carrier_frequency_hz: float
+    receiver_bandwidth_hz: float
+    noise_figure_db: float
+    false_alarm_probability: float
+    system_loss_db: float = 0.0
+    noise_temperature_k: float = 290.0
+
+
+@dataclass
+class LocalizationConfig:
+    """Parameters for fixed-altitude 2-D TDOA localisation."""
+
+    signal_bandwidth_hz: float
+    timing_std_scale: float = 1.57
+    speed_of_light_m_s: float = 299_792_458.0
+
+
+@dataclass
+class ConstraintEvaluationInput:
+    """Inputs for evaluating the deployment constraints in local ENU metres."""
+
+    initial_detector_positions: np.ndarray
+    planned_detector_positions: np.ndarray
+    target_position: np.ndarray
+    max_speeds: float | np.ndarray
+    time_horizon: float
+    threat_radius: float
+    min_detector_spacing: float
+
+    def __post_init__(self) -> None:
+        self.initial_detector_positions = _as_position_matrix(
+            self.initial_detector_positions, "initial_detector_positions"
+        )
+        self.planned_detector_positions = _as_position_matrix(
+            self.planned_detector_positions, "planned_detector_positions"
+        )
+        if self.initial_detector_positions.shape != self.planned_detector_positions.shape:
+            raise ValueError(
+                "initial_detector_positions and planned_detector_positions must have the same shape."
+            )
+        self.target_position = np.asarray(self.target_position, dtype=float)
+        if self.target_position.shape != (3,) or not np.all(np.isfinite(self.target_position)):
+            raise ValueError("target_position must be a finite position with shape (3,).")
+
+        speeds = np.asarray(self.max_speeds, dtype=float)
+        detector_count = len(self.initial_detector_positions)
+        if speeds.ndim == 0:
+            speeds = np.full(detector_count, speeds.item(), dtype=float)
+        if speeds.shape != (detector_count,) or not np.all(np.isfinite(speeds)):
+            raise ValueError("max_speeds must be finite scalar or have one value per detector.")
+        if np.any(speeds < 0.0):
+            raise ValueError("max_speeds must be non-negative.")
+        self.max_speeds = speeds
+
+        for name in ("time_horizon", "threat_radius", "min_detector_spacing"):
+            value = float(getattr(self, name))
+            if not np.isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be a non-negative finite number.")
+            setattr(self, name, value)
+
+
+@dataclass(frozen=True)
+class ConstraintEvaluation:
+    """Boolean results of the three hard deployment constraints."""
+
+    reachable: bool
+    outside_threat_zone: bool
+    minimum_spacing: bool
+
+    @property
+    def feasible(self) -> bool:
+        return self.reachable and self.outside_threat_zone and self.minimum_spacing
+
+    def as_dict(self) -> Dict[str, bool]:
+        """Return the mapping expected by ``RadarEnvironment.compute_reward``."""
+        return {
+            "reachable": self.reachable,
+            "outside_threat_zone": self.outside_threat_zone,
+            "minimum_spacing": self.minimum_spacing,
+        }
+
+
+def _as_position_matrix(values: np.ndarray, name: str) -> np.ndarray:
+    positions = np.asarray(values, dtype=float)
+    if positions.shape == (3,):
+        positions = positions[None, :]
+    if positions.ndim != 2 or positions.shape[1] != 3:
+        raise ValueError(f"{name} must have shape (3,) or (N, 3).")
+    if not np.all(np.isfinite(positions)):
+        raise ValueError(f"{name} must contain only finite values.")
+    return positions
