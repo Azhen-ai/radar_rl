@@ -143,6 +143,22 @@ class LocalizationConfig:
 
 
 @dataclass
+class SpoofingConfig:
+    """Parameters of the range-delay false-target consistency model.
+
+    ``range_error_m`` and ``angle_error_rad`` may be scalars shared by all
+    radars or one value per radar.  The chi-square gate follows the MATLAB
+    reference model in ``参考文件/Pf_theoretics.m``.
+    """
+
+    range_error_m: float | np.ndarray
+    angle_error_rad: float | np.ndarray
+    false_target_delay_distance_m: float
+    chi_square_alpha: float = 0.01
+    chi_square_dof: int = 2
+
+
+@dataclass
 class ConstraintEvaluationInput:
     """Inputs for evaluating the deployment constraints in local ENU metres."""
 

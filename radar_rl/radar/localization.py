@@ -30,9 +30,11 @@ def compute_tdoa_covariance(
 ) -> np.ndarray:
     """Return TDOA covariance in seconds squared.
 
-    Each receiver timing error is approximated as
-    ``timing_std_scale / (2*pi*bandwidth*sqrt(SNR))``.  A TDOA measurement
-    contains the independent errors of its receiver and the reference receiver.
+    Each receiver timing error follows the ideal AWGN delay-estimation CRLB,
+    scaled for implementation and channel loss:
+    ``timing_std_scale / (2*sqrt(2)*pi*B_rms*sqrt(SNR))``.  A TDOA
+    measurement contains the independent errors of its receiver and the
+    reference receiver.
     """
     snr = np.asarray(snr_per_receiver, dtype=float)
     if snr.ndim != 1 or len(snr) < 3 or not np.all(np.isfinite(snr)) or np.any(snr <= 0.0):
@@ -41,7 +43,8 @@ def compute_tdoa_covariance(
     _validate_reference(reference_index, len(snr))
 
     timing_variance = (
-        config.timing_std_scale / (2.0 * np.pi * config.signal_bandwidth_hz * np.sqrt(snr))
+        config.timing_std_scale
+        / (2.0 * np.sqrt(2.0) * np.pi * config.signal_bandwidth_hz * np.sqrt(snr))
     ) ** 2
     indices = _non_reference_indices(len(snr), reference_index)
     covariance = np.full((len(indices), len(indices)), timing_variance[reference_index], dtype=float)

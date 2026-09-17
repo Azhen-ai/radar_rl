@@ -1,0 +1,251 @@
+可以，压缩成一份更像开发备忘录的版本：
+
+# 物理方向开发指南
+
+## 1. Detection direction
+
+**参考文件：** `930demo.py`
+
+已有内容：
+
+\[
+R_i \rightarrow SNR_i \rightarrow P_{D,i}
+\]
+
+单雷达检测概率：
+
+\[
+P_{D,i}
+=
+Q\left(Q^{-1}(P_{FA})-\sqrt{SNR_i}\right)
+\]
+
+多雷达联合检测概率：
+
+\[
+P_D^{joint}
+=
+1-\prod_i(1-P_{D,i})
+\]
+
+:chatgpt-content-reference{index="0"} :chatgpt-content-reference{index="1"}
+
+**方向计算：文件里没有。**
+
+建议定义：
+
+\[
+\boxed{
+\mathbf g_i^{det}
+=
+\nabla_{\mathbf p_i}P_D^{joint}
+}
+\]
+
+第一版用有限差分求梯度即可。
+
+**实现注意：**
+`930demo.py` 的 SNR 部分存在 dB/dBi 和线性量混用的问题，不能直接照搬，需要先统一单位。:chatgpt-content-reference{index="2"}
+
+建议文件：
+
+```text
+radar/detection.py
+radar/directions.py
+```
+
+---
+
+## 2. Localization direction
+
+**参考文件：** `930demo.py`
+
+已有内容是 **AOA 测角定位 CRLB**，不是 TDOA。
+
+已有框架：
+
+\[
+J=H^TR^{-1}H
+\]
+
+\[
+C=J^{-1}
+\]
+
+\[
+RMSE=\sqrt{\operatorname{tr}(C)}
+\]
+
+:chatgpt-content-reference{index="3"}
+
+但当前文件里的 \(H\) 是由方位角、俯仰角构造的。:chatgpt-content-reference{index="4"}
+
+**TDOA 计算方法：当前文件没有。**
+
+所以先留空。
+
+后续有 TDOA 模型后，再定义：
+
+\[
+\boxed{
+\mathbf g_i^{loc}
+=
+-\nabla_{\mathbf p_i}RMSE_{\mathrm{TDOA}}
+}
+\]
+
+第一版也可以有限差分。
+
+建议文件：
+
+```text
+radar/localization.py
+radar/directions.py
+```
+
+---
+
+## 3. Spoofing direction
+
+**参考文件：**
+
+```text
+delta_comp.m
+Pf_theoretics(1).m
+Main.m
+```
+
+这一部分最完整。
+
+`delta_comp.m` 中先计算每个雷达看到的假目标：
+
+\[
+r_i^F=r_i+\Delta
+\]
+
+方向保持不变。:chatgpt-content-reference{index="5"}
+
+两个雷达的假目标位置差：
+
+\[
+\boxed{
+\delta_{ij}
+=
+p_i^F-p_j^F
+}
+\]
+
+:chatgpt-content-reference{index="6"}
+
+然后通过测距误差和测角误差计算假目标位置协方差：
+
+\[
+R_i
+=
+T_i
+\begin{bmatrix}
+\sigma_r^2&0\\
+0&\sigma_\phi^2
+\end{bmatrix}
+T_i^T
+\]
+
+两个雷达：
+
+\[
+R_{ij}=R_i+R_j.
+\]
+
+:chatgpt-content-reference{index="7"}
+
+`Pf_theoretics(1).m` 再利用：
+
+\[
+\delta_{ij},R_{ij}
+\]
+
+计算假目标通过真实性检验的概率：
+
+\[
+P_{\mathrm{spoof}}.
+\]
+
+:chatgpt-content-reference{index="8"}
+
+**方向计算：文件里没有。**
+
+建议：
+
+\[
+\boxed{
+\mathbf g_i^{spoof}
+=
+-\nabla_{\mathbf p_i}P_{\mathrm{spoof}}
+}
+\]
+
+第一版有限差分。
+
+建议文件：
+
+```text
+radar/spoofing.py
+radar/directions.py
+```
+
+---
+
+# 最终统一形式
+
+建议 `directions.py` 最终输出：
+
+```python
+g_det
+g_loc
+g_spoof
+```
+
+对应：
+
+\[
+\boxed{
+\mathbf g_i^{det}
+=
+\nabla P_D
+}
+\]
+
+\[
+\boxed{
+\mathbf g_i^{loc}
+=
+-\nabla RMSE_{\mathrm{TDOA}}
+}
+\]
+
+\[
+\boxed{
+\mathbf g_i^{spoof}
+=
+-\nabla P_{\mathrm{spoof}}
+}
+\]
+
+三者最后统一归一化：
+
+\[
+\hat g
+=
+\frac{g}{\|g\|+\epsilon}.
+\]
+
+当前开发优先级建议是：
+
+```text
+1. spoofing.py
+2. detection.py
+3. localization.py   # 等 TDOA 模型
+4. directions.py
+```
+
+其中真正缺文件依据的只有 **TDOA 定位模型**；Detection 和 Spoofing 都已经有现成参考。

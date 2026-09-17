@@ -1,0 +1,30 @@
+# 自动识别文本文件
+* text=auto
+
+# Python / 配置 / 文档统一使用 LF
+*.py    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
+*.toml  text eol=lf
+
+# Shell 脚本必须使用 LF
+*.sh    text eol=lf
+
+# Windows 脚本保留 CRLF
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+
+# 二进制文件不处理换行
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.pdf   binary
+*.pt    binary
+*.pth   binary
+*.pkl   binary
+*.npz   binary
+*.npy   binary

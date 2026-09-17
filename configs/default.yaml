@@ -1,44 +1,88 @@
-task:
-  num_detectors: 3
-  num_targets: 1
-  max_steps: 100
-  dt: 1.0
+# ============================================================
+# JointPPO4radars 默认配置
+# 单位约定：位置/距离使用 m，时间使用 s，频率/带宽使用 Hz。
+# 该文件保存可调实验参数和雷达参数。
+# ============================================================
 
+# -------------------------
+# 任务规模与仿真时序
+# -------------------------
+task:
+  num_detectors: 3      # 雷达/探测器数量
+  num_targets: 1        # 目标数量
+  max_steps: 100        # 每个 episode 的最大仿真步数
+  dt: 1.0               # 相邻仿真步的时间间隔 [s]
+
+# -------------------------
+# 场景与运动约束
+# -------------------------
 environment:
+  # 外部场景可使用经纬高（LLA）表示；环境内部统一转换到局部 ENU 坐标系。
   coordinate_system: lla_external_enu_internal
-  reference_lla: [116.0, 39.9, 0.0]
+  reference_lla: [116.0, 39.9, 0.0]  # ENU 原点对应的 [lon, lat, alt]
+
+  # 三部雷达的初始 ENU 位置 [east, north, up]，单位 m。
   initial_detector_positions_enu:
     - [-10000.0, 0.0, 1000.0]
     - [10000.0, 0.0, 1000.0]
     - [0.0, 10000.0, 1000.0]
-  target_spawn_center_enu: [0.0, 0.0, 0.0]
-  target_spawn_radius: 50000.0
-  target_altitude: 0.0
-  detector_speeds: 300.0
-  min_detector_spacing: 1000.0
-  threat_radius: 5000.0
-  
 
+  # 目标初始位置的采样区域。
+  target_spawn_center_enu: [0.0, 0.0, 0.0]  # 采样区域中心 [m]
+  target_spawn_radius: 50000.0               # 水平采样半径 [m]
+  target_altitude: 0.0                       # 目标高度 [m]
+
+  # 雷达机动及安全约束。
+  detector_speeds: 300.0       # 雷达移动速度 [m/s]
+  min_detector_spacing: 1000.0 # 任意两部雷达之间的最小允许距离 [m]
+  threat_radius: 5000.0        # 威胁/禁入半径 [m]
+
+# -------------------------
+# 奖励函数相关参数
+# -------------------------
 reward:
-  rmse_reference: 1000.0  # m
-  constraint_penalty: 10.0
+  rmse_reference: 1000.0       # 定位 RMSE 的归一化参考尺度 [m]
+  constraint_penalty: 10.0     # 违反场景/安全约束时使用的惩罚系数
 
+# -------------------------
+# 雷达任务模型
+# 三类性能分别对应：检测、定位、抗欺骗。
+# -------------------------
 radar:
+  # 1) 检测模型参数
   detection:
-    peak_power_w: 1400000.0
-    transmit_gain_dbi: 20.0
-    receive_gain_dbi: 20.0
-    carrier_frequency_hz: 3000000000.0
-    receiver_bandwidth_hz: 4000000.0
-    noise_figure_db: 1.8
-    false_alarm_probability: 0.000001
-    system_loss_db: 0.0
-    noise_temperature_k: 290.0
-  localization:
-    signal_bandwidth_hz: 4000000.0
-    timing_std_scale: 1.57
+    peak_power_w: 1400000.0              # 峰值发射功率 [W]
+    transmit_gain_dbi: 20.0              # 发射天线增益 [dBi]
+    receive_gain_dbi: 20.0               # 接收天线增益 [dBi]
+    carrier_frequency_hz: 3000000000.0   # 载频 [Hz]
+    receiver_bandwidth_hz: 4000000.0     # 接收机带宽 [Hz]
+    noise_figure_db: 1.8                  # 接收机噪声系数 [dB]
+    false_alarm_probability: 0.000001    # 单次检测的虚警概率 P_fa
+    system_loss_db: 0.0                   # 系统损耗 [dB]
+    noise_temperature_k: 290.0            # 等效噪声温度 [K]
 
+  # 2) TDOA 定位模型参数
+  localization:
+    signal_bandwidth_hz: 4000000.0        # 用于时延/TDOA 精度计算的信号带宽 [Hz]
+    timing_std_scale: 1.57                 # 时延标准差模型中的比例系数；具体作用以定位实现为准
+
+  # 3) 抗欺骗模型参数
+  # 来源于原 MATLAB 欺骗概率模型 Pf_theoretics.m。
+  spoofing:
+    range_error_m: 70.0                    # 单雷达测距误差参数 Er [m]
+    angle_error_rad: 0.002                 # 单雷达测角误差参数 Ephi [rad]
+    false_target_delay_distance_m: 300.0   # 假目标相对真目标的延迟距离 Delta [m]
+    chi_square_alpha: 0.01                 # 卡方一致性检验显著性水平 alpha
+    chi_square_dof: 2                      # 卡方检验自由度
+
+    # 检验门限不在 YAML 中单独保存，建议运行时计算：
+    # threshold = chi2.ppf(1.0 - chi_square_alpha, chi_square_dof)
+    # 当前 alpha=0.01, dof=2 时，threshold ≈ 9.2103。
+
+# -------------------------
+# 强化学习训练参数
+# -------------------------
 training:
-  algorithm: ppo
-  episodes: 1000
-  seed: 42
+  algorithm: ppo   # 当前基线算法；后续可替换/扩展为 JointPPO 配置
+  episodes: 1000   # 训练 episode 数
+  seed: 42         # 随机种子，用于提高实验可复现性

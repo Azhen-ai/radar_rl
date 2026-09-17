@@ -1,0 +1,71 @@
+# -------------------------
+# Python
+# -------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+
+# -------------------------
+# Virtual environments
+# -------------------------
+.venv/
+venv/
+env/
+ENV/
+
+# -------------------------
+# IDE
+# -------------------------
+.idea/
+.vscode/
+
+# -------------------------
+# Testing / tooling cache
+# -------------------------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# -------------------------
+# OS files
+# -------------------------
+.DS_Store
+Thumbs.db
+
+# -------------------------
+# Logs
+# -------------------------
+*.log
+logs/
+
+# -------------------------
+# Training outputs
+# -------------------------
+runs/
+outputs/
+results/
+checkpoints/
+wandb/
+tensorboard/
+
+# -------------------------
+# Model checkpoints
+# -------------------------
+*.pt
+*.pth
+*.ckpt
+
+# -------------------------
+# Temporary files
+# -------------------------
+*.tmp
+*.temp
+*.bak
+~$*
+
+# -------------------------
+# Jupyter
+# -------------------------
+.ipynb_checkpoints/

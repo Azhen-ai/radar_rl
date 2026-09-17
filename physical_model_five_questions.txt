@@ -1,0 +1,110 @@
+JointPPO4Radars 物理模型五个关键问题记录
+
+1. Detection 场景到底是什么？
+结论：
+当前任务是“直接侦收目标辐射源”，不是主动雷达发射-目标反射-接收的回波检测。
+
+因此当前 detection.py 中采用的单程自由空间传播模型可以继续使用：
+SNR 与距离近似满足 R^-2 衰减，不需要引入目标 RCS 和双程传播项。
+
+需要注意：
+检测概率模型 Pd = Q(Q^-1(Pfa) - sqrt(SNR)) 是当前采用的简化高斯检测模型，论文中应明确模型假设。
+
+
+2. TDOA 的时间测量误差公式是否合理？
+当前处理：
+采用理想 AWGN 条件下的时延估计 CRLB 形式：
+
+    var(tau) >= 1 / (8*pi^2*B_rms^2*SNR)
+
+因此：
+
+    sigma_tau = 1 / (2*sqrt(2)*pi*B_rms*sqrt(SNR))
+
+代码中保留 timing_std_scale：
+
+    sigma_tau =
+    timing_std_scale / (2*sqrt(2)*pi*B_rms*sqrt(SNR))
+
+其中：
+- timing_std_scale = 1.0：理想 CRLB；
+- timing_std_scale > 1.0：可表示实际估计器、信道或实现损失。
+
+需要注意：
+signal_bandwidth_hz 应理解为“有效 RMS 带宽 B_rms”，不能自动等同于接收机 3 dB 带宽或占用带宽。
+当前 SNR 直接复用 detection 模块的接收功率 SNR，可作为第一版近似；后续若追求绝对定位精度，需要结合实际波形和观测时间进一步标定。
+
+
+3. Localization direction 是否需要把 SNR 随位置变化算进去？
+结论：
+需要。
+
+完整定位方向定义为：
+
+    g_loc_i = - grad_{p_i}(RMSE_TDOA)
+
+雷达位置变化会同时影响：
+1) TDOA 几何构型 / GDOP；
+2) 雷达到目标的距离；
+3) 接收 SNR；
+4) 时延测量误差；
+5) 最终 TDOA CRLB / RMSE。
+
+因此有限差分计算每个 plus/minus 扰动位置时，需要重新计算 SNR，而不能固定使用原位置的 SNR。
+
+当前代码已按这个思路修改。
+
+
+4. 多雷达 Spoofing 概率怎么处理？
+当前方案：
+第一版先使用 pair 独立近似。
+
+对于所有雷达对 (i,j) 分别计算：
+
+    P_spoof_ij
+
+系统欺骗概率近似：
+
+    P_spoof ≈ product_{i<j}(P_spoof_ij)
+
+需要注意：
+不同 pair 会共享同一部雷达的测量，因此这些事件并不真正独立。
+所以该乘积只能解释为第一版工程近似，而不是严格的联合概率。
+
+推荐的后续升级方向：
+采用“参考雷达 + 联合差分向量”的方法，把多个假目标位置差拼成一个联合向量，并构造包含共享参考雷达相关性的完整协方差矩阵，再进行一次联合 Mahalanobis / 卡方一致性检验。
+
+现阶段先不增加该复杂度。
+
+
+5. 整个任务先做 2D 还是 3D？
+结论：
+第一阶段统一按 2D / 固定高度处理。
+
+具体约定：
+- 雷达只在 x-y 平面机动；
+- 如果状态仍使用 [x, y, z]，则 z 固定；
+- 三个物理方向输出均按 [g_x, g_y, 0]；
+- Spoofing 保持原 MATLAB 二维模型；
+- TDOA 定位采用固定高度条件下的二维位置 CRLB。
+
+这样可以避免 Detection、Localization、Spoofing 三个模块在维度上不一致。
+
+后续若需要扩展到 3D，应同时重新检查：
+- TDOA 3D Jacobian / FIM；
+- Spoofing 三维测量误差传播；
+- Actor 的三维动作定义。
+
+
+当前统一的三个物理方向
+
+Detection：
+    g_det_i = grad_{p_i}(P_D_joint)
+
+Localization：
+    g_loc_i = -grad_{p_i}(RMSE_TDOA)
+
+Spoofing：
+    g_spoof_i = -grad_{p_i}(P_spoof)
+
+第一版均可采用中心有限差分计算，并在输出前进行归一化。
