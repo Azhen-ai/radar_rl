@@ -25,7 +25,7 @@ cd radar_rl_project
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\bootstrap.ps1
+.\scripts\bootstrap.ps1 -Device cuda
 ```
 
 若 `python` 不是所需解释器，明确指定它：
