@@ -83,6 +83,23 @@ radar:
 # 强化学习训练参数
 # -------------------------
 training:
-  algorithm: ppo   # 当前基线算法；后续可替换/扩展为 JointPPO 配置
+  algorithm: joint_ppo
   episodes: 1000   # 训练 episode 数
   seed: 42         # 随机种子，用于提高实验可复现性
+  joint_ppo:
+    learning_rate: 0.0003
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_ratio: 0.2
+    value_coef: 0.5
+    entropy_coef: 0.01
+    max_grad_norm: 0.5
+    residual_scale: 0.1
+    hidden_dim: 128
+    critic_hidden_dim: 256
+    num_layers: 2
+    num_heads: 4
+    dropout: 0.0
+    update_epochs: 4
+    minibatch_size: null
+    save_interval: 25

@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from radar_rl.models import DetectionConfig, LocalizationConfig, SpoofingConfig
+from radar_rl.dataclasss import DetectionConfig, LocalizationConfig, SpoofingConfig
 from radar_rl.radar.detection import (
     compute_combined_detection_probability,
     compute_detection_probability,

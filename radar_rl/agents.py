@@ -1,11 +1,12 @@
 """智能体定义。"""
 
 from abc import ABC, abstractmethod
-from typing import Optional
+from dataclasses import dataclass
+from typing import Any, Optional
 import numpy as np
 
-from .geometry import enu_to_lla
-from .models import RadarAction, RadarObservation
+from .geometry import enu_to_lla, lla_to_enu
+from .dataclasss import JointRadarState, RadarAction, RadarObservation
 
 
 class BaseAgent(ABC):
@@ -59,10 +60,133 @@ class RandomAgent(BaseAgent):
 
 
 class RLAgent(BaseAgent):
-    """后续 PPO/SAC Agent 的统一接口。"""
+    """单雷达学习算法的通用占位接口。"""
 
     def act(self, observation: RadarObservation | np.ndarray) -> RadarAction:
         raise NotImplementedError
 
-    def update(self, batch):
+    def update(self, batch: Any, **kwargs: Any):
         raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class JointPolicyStep:
+    """一次联合决策的训练信息，供 rollout 写入 ``JointRolloutBuffer``。"""
+
+    weights: np.ndarray
+    residual_logits: np.ndarray
+    residual: np.ndarray
+    actions: np.ndarray
+    log_probs: np.ndarray
+    value: float
+
+
+class JointRLAgent(ABC):
+    """联合多雷达策略的通用接口。
+
+    ``act`` 始终一次生成并返回所有雷达的动作。动作列表的顺序与
+    ``JointRadarState.detector_positions`` 的行顺序一致；第一版约定该
+    顺序就是固定的 detector ID 顺序。
+    """
+
+    @abstractmethod
+    def act(self, state: JointRadarState, *, deterministic: bool = False) -> list[RadarAction]:
+        """Return one LLA destination per radar."""
+
+    @abstractmethod
+    def update(self, batch: Any, **kwargs: Any):
+        """Update the underlying learning algorithm from a rollout batch."""
+
+
+class JointPPOAgent(JointRLAgent):
+    """将 JointPPO 的自回归权重策略适配为环境可执行的二维位置动作。
+
+    ``policy`` 必须提供 ``act(observations, physical_directions,
+    global_state, deterministic=...)`` 和 ``update(batch, **kwargs)``，与
+    :class:`radar_rl.algorithms.JointPPO.JointPPO` 的接口一致。环境仍是
+    速度、威胁区和间距约束的最终裁决者；本类仅根据状态给出的期望步长
+    沿融合后的物理方向生成目的地。策略动作的前 3 维为物理权重，后 2
+    维是先经 ``tanh``、再乘以 ``residual_scale`` 的二维 residual。
+    """
+
+    def __init__(self, policy: Any, *, residual_scale: float = 0.1) -> None:
+        if not callable(getattr(policy, "act", None)) or not callable(getattr(policy, "update", None)):
+            raise TypeError("policy must provide callable act() and update() methods.")
+        if not np.isfinite(residual_scale) or not 0.0 <= residual_scale <= 1.0:
+            raise ValueError("residual_scale must be a finite value in [0, 1].")
+        self.policy = policy
+        self.residual_scale = float(residual_scale)
+        self.last_policy_step: Optional[JointPolicyStep] = None
+
+    def act(self, state: JointRadarState, *, deterministic: bool = False) -> list[RadarAction]:
+        actions, policy_step = self.act_with_details(state, deterministic=deterministic)
+        self.last_policy_step = policy_step
+        return actions
+
+    def act_with_details(
+        self, state: JointRadarState, *, deterministic: bool = False
+    ) -> tuple[list[RadarAction], JointPolicyStep]:
+        """Generate actions and retain PPO quantities needed for one transition."""
+        if not isinstance(state, JointRadarState):
+            raise TypeError("state must be a JointRadarState.")
+
+        packed_directions = state.physical_directions.reshape(len(state.detector_positions), -1)
+        policy_actions, log_probs, value = self.policy.act(
+            state.policy_observations,
+            packed_directions,
+            state.global_state,
+            deterministic=deterministic,
+        )
+        policy_actions = _as_numpy(policy_actions, "actions")
+        log_probs = _as_numpy(log_probs, "log_probs")
+        value = _scalar(value, "value")
+        count = len(state.detector_positions)
+        if policy_actions.shape != (count, 5) or not np.all(np.isfinite(policy_actions)):
+            raise ValueError("policy actions must have finite shape (num_agents, 5).")
+        if log_probs.shape != (count,) or not np.all(np.isfinite(log_probs)):
+            raise ValueError("policy log_probs must have finite shape (num_agents,).")
+
+        weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:]
+        residual = self.residual_scale * np.tanh(residual_logits)
+        direction = np.sum(weights[:, :, None] * state.physical_directions, axis=1) + residual
+        norm = np.linalg.norm(direction, axis=1, keepdims=True)
+        direction = np.divide(direction, norm, out=np.zeros_like(direction), where=norm > 1e-12)
+        current_enu = lla_to_enu(state.detector_positions, state.reference_lla)
+        local_destination = current_enu.copy()
+        local_destination[:, :2] += direction * state.action_distances_m[:, None]
+        # The first JointPPO version plans only East/North; preserve altitude.
+        local_destination[:, 2] = current_enu[:, 2]
+        destinations = enu_to_lla(local_destination, state.reference_lla)
+        actions = [
+            RadarAction(destination=destination, reference_lla=state.reference_lla, local_destination=local)
+            for destination, local in zip(destinations, local_destination)
+        ]
+        policy_step = JointPolicyStep(
+            weights=weights, residual_logits=residual_logits, residual=residual,
+            actions=policy_actions, log_probs=log_probs, value=value,
+        )
+        self.last_policy_step = policy_step
+        return actions, policy_step
+
+    def update(self, batch: Any, **kwargs: Any):
+        """Delegate optimisation to JointPPO while retaining the common agent API."""
+        return self.policy.update(batch, **kwargs)
+
+
+def _as_numpy(value: Any, name: str) -> np.ndarray:
+    """Convert a NumPy value or a detached Torch tensor without importing Torch."""
+    if hasattr(value, "detach"):
+        value = value.detach()
+    if hasattr(value, "cpu"):
+        value = value.cpu()
+    if hasattr(value, "numpy"):
+        value = value.numpy()
+    result = np.asarray(value, dtype=float)
+    return result
+
+
+def _scalar(value: Any, name: str) -> float:
+    result = _as_numpy(value, name)
+    if result.size != 1 or not np.isfinite(result.item()):
+        raise ValueError(f"policy {name} must be one finite scalar.")
+    return float(result.item())

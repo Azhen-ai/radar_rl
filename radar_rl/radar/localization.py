@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from ..models import LocalizationConfig
+from ..dataclasss import LocalizationConfig
 
 
 def compute_tdoa(

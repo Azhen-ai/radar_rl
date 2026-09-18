@@ -1,7 +1,9 @@
 
 # 一个用于“多探测器协同探测与定位规划”的强化学习项目骨架
 
-当前版本只搭建工程结构和接口，不实现具体强化学习算法与雷达公式。
+当前版本包含物理引导的二维 JointPPO 基线：检测、定位、抗欺骗方向作为建议，策略可通过小幅 residual action 修正方向。
+
+跨电脑安装、训练、GPU、断点恢复说明见 [docs/PORTABLE_TRAINING.md](docs/PORTABLE_TRAINING.md)。
 
 ## 目录职责
 

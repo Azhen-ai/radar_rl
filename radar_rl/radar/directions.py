@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from ..models import DetectionConfig, LocalizationConfig, SpoofingConfig
+from ..dataclasss import DetectionConfig, LocalizationConfig, SpoofingConfig
 from .detection import compute_combined_detection_probability, compute_detection_probability, compute_snr
 from .localization import compute_localization_rmse
 from .spoofing import compute_spoofing_probability

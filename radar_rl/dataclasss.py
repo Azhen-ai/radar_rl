@@ -108,6 +108,73 @@ class RadarAction:
 
 
 @dataclass
+class JointRadarState:
+    """联合策略在一个决策时刻需要的数值化状态。
+
+    位置对外保持 LLA；``physical_directions`` 和 ``physical_features``
+    则位于以 ``reference_lla`` 为原点的局部 ENU 坐标系。第一版固定在
+    水平面规划，因此每个物理方向为 ``[east, north]``，依次对应探测、
+    定位和抗欺骗三个优化目标。``physical_features`` 保存计算这些方向
+    时使用或可供策略使用的物理量（如 SNR、Pd、RMSE、欺骗概率）；其
+    特征维度由具体任务决定。
+    """
+
+    detector_positions: np.ndarray
+    reference_lla: np.ndarray
+    observations: np.ndarray
+    physical_directions: np.ndarray
+    physical_features: np.ndarray
+    action_distances_m: float | np.ndarray
+    global_state: Optional[np.ndarray] = None
+    step_index: int = 0
+
+    def __post_init__(self) -> None:
+        self.detector_positions = _as_position_matrix(self.detector_positions, "detector_positions")
+        agent_count = len(self.detector_positions)
+        self.reference_lla = np.asarray(self.reference_lla, dtype=float)
+        if self.reference_lla.shape != (3,) or not np.all(np.isfinite(self.reference_lla)):
+            raise ValueError("reference_lla must be a finite position with shape (3,).")
+
+        self.observations = _as_agent_feature_matrix(self.observations, agent_count, "observations")
+        self.physical_features = _as_agent_feature_matrix(
+            self.physical_features, agent_count, "physical_features"
+        )
+        self.physical_directions = np.asarray(self.physical_directions, dtype=float)
+        if self.physical_directions.shape != (agent_count, 3, 2) or not np.all(
+            np.isfinite(self.physical_directions)
+        ):
+            raise ValueError(
+                "physical_directions must be finite with shape (num_agents, 3, 2)."
+            )
+
+        distances = np.asarray(self.action_distances_m, dtype=float)
+        if distances.ndim == 0:
+            distances = np.full(agent_count, distances.item(), dtype=float)
+        if distances.shape != (agent_count,) or not np.all(np.isfinite(distances)) or np.any(distances < 0.0):
+            raise ValueError("action_distances_m must be a non-negative finite scalar or one value per agent.")
+        self.action_distances_m = distances
+
+        if self.global_state is not None:
+            self.global_state = np.asarray(self.global_state, dtype=float)
+            if self.global_state.ndim != 1 or not np.all(np.isfinite(self.global_state)):
+                raise ValueError("global_state must be a finite one-dimensional array.")
+        if not isinstance(self.step_index, (int, np.integer)) or self.step_index < 0:
+            raise ValueError("step_index must be a non-negative integer.")
+
+    @property
+    def policy_observations(self) -> np.ndarray:
+        """Actor 输入：局部观测和每台雷达对应的物理特征。"""
+        return np.concatenate((self.observations, self.physical_features), axis=1)
+
+
+def _as_agent_feature_matrix(values: np.ndarray, agent_count: int, name: str) -> np.ndarray:
+    features = np.asarray(values, dtype=float)
+    if features.ndim != 2 or features.shape[0] != agent_count or not np.all(np.isfinite(features)):
+        raise ValueError(f"{name} must be a finite matrix with one row per agent.")
+    return features
+
+
+@dataclass
 class TaskConfig:
     num_detectors: int = 3
     max_steps: int = 100

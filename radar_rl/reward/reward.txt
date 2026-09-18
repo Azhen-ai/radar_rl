@@ -1,0 +1,437 @@
+Reward 设计总结
+===============
+
+一、设计目标
+------------
+针对雷达群动态部署中的三个任务指标：
+
+1. 检测性能：检测概率 P_D，越大越好；
+2. 定位性能：定位 RMSE，越小越好；
+3. 抗欺骗性能：欺骗成功/误判概率 P_spoof，越小越好。
+
+核心目标不是简单固定加权求和，而是：
+“优先改善当前最不满足任务要求的指标，避免某一项性能很好掩盖其他短板。”
+
+因此奖励函数分为两个层次：
+A. Adaptive Weighted Reward：当前建议优先实现、跑通；
+A+. Explicit Bottleneck Objective：后续增强版/消融实验。
+
+
+二、基础性能归一化
+------------------
+为了避免三个物理量量纲不同，先统一映射为“越大越好”的 [0,1] utility。
+
+1. 检测：
+
+    r_det = P_D
+
+2. 定位：
+
+    r_loc = 1 / (1 + RMSE / R_ref)
+
+其中 R_ref 为定位误差参考尺度。
+
+性质：
+    RMSE = 0       -> r_loc = 1
+    RMSE 增大      -> r_loc 下降
+    RMSE -> +inf   -> r_loc -> 0
+
+3. 抗欺骗：
+
+    r_spoof = 1 - P_spoof
+
+因此三个 utility 均满足：
+
+    r_i in [0,1]
+    r_i 越大表示性能越好
+
+
+三、固定权重基线
+----------------
+用于 baseline：
+
+    R_fixed
+    = lambda_det * r_det
+    + lambda_loc * r_loc
+    + lambda_spoof * r_spoof
+    - P_constraint
+
+其中：
+
+    lambda_det + lambda_loc + lambda_spoof = 1
+
+P_constraint 表示硬约束违反惩罚。
+
+这个版本只作为固定权重对照，不具备瓶颈感知能力。
+
+
+四、任务缺口 Task Gap
+---------------------
+设三个任务要求分别为：
+
+    P_D >= P_D_req
+    RMSE <= RMSE_req
+    P_spoof <= P_spoof_req
+
+定义归一化任务缺口 d_i：
+
+1. 检测缺口：
+
+    d_det
+    = max(0, P_D_req - P_D) / P_D_req
+
+2. 定位缺口：
+
+    d_loc
+    = max(0, RMSE - RMSE_req) / RMSE_req
+
+3. 抗欺骗缺口：
+
+    d_spoof
+    = max(0, P_spoof - P_spoof_req) / P_spoof_req
+
+解释：
+
+    d_i = 0
+表示该指标已经达到任务要求。
+
+    d_i > 0
+表示该指标没有达到要求。
+
+    d_i 越大
+表示该任务相对自己的要求偏离越严重。
+
+因此这里比较的不是三个指标的绝对数值，而是：
+“各任务距离自身任务要求还有多远”。
+
+这一步是“瓶颈感知”的核心。
+
+
+五、方案 A：Adaptive Weighted Reward
+-----------------------------------
+根据 task gap 动态生成权重：
+
+    w_i
+    = exp(d_i / T) / sum_j exp(d_j / T)
+
+即：
+
+    w = softmax(d / T)
+
+其中 T 为 temperature。
+
+T 的作用：
+
+    T 大：
+    权重分布较平滑，三个任务差别不明显。
+
+    T 小：
+    权重更集中在 gap 最大的任务上，
+    更强调当前瓶颈任务。
+
+最终奖励：
+
+    R_A
+    = sum_i w_i * r_i
+    - P_constraint
+
+即：
+
+    R_A
+    = w_det * r_det
+    + w_loc * r_loc
+    + w_spoof * r_spoof
+    - P_constraint
+
+
+六、方案 A 的含义
+-----------------
+方案 A 的逻辑链为：
+
+    当前性能
+        ↓
+    计算任务 gap d_i
+        ↓
+    softmax 得到动态权重 w_i
+        ↓
+    对三个性能 utility 动态加权
+        ↓
+    得到 reward
+
+其本质是：
+
+    “哪个任务离要求更远，就提高哪个任务在 reward 中的权重。”
+
+因此它更准确的名称是：
+
+    Bottleneck-aware Adaptive Weighted Reward
+
+或者：
+
+    Task-gap Adaptive Reward
+
+
+七、方案 A 的优点
+-----------------
+1. 实现简单；
+2. 与现有 reward.py 直接对应；
+3. 三个任务均有连续 reward 信号；
+4. 达标后的任务仍然可以继续优化；
+5. 非常适合作为论文的第一版核心方法；
+6. 容易与固定权重 baseline 做对比。
+
+
+八、方案 A 的局限
+-----------------
+它并不是直接优化“最大任务缺口”。
+
+例如：
+
+    d = [0, 0.5, 0]
+
+表示只有定位明显不达标。
+
+softmax 后可能得到：
+
+    w ≈ [0.27, 0.46, 0.27]
+
+最终仍然优化：
+
+    0.27*r_det + 0.46*r_loc + 0.27*r_spoof
+
+因此：
+
+    gap 只用于决定“关注谁”，
+    真正被 reward 奖励的仍然是性能 utility r_i。
+
+所以方案 A 更像“瓶颈感知动态权重”，
+而不是严格意义上的“最坏任务缺口优化”。
+
+
+九、方案 A+：Explicit Bottleneck Objective
+-----------------------------------------
+如果希望论文中更明确地表达：
+
+    “优先消除当前最严重的任务短板”
+
+可以直接优化最大 gap：
+
+    max_i d_i
+
+由于 max 不够平滑，可以使用 smooth-max：
+
+    L_bottleneck
+    = T * log(
+        (1/N) * sum_i exp(d_i / T)
+      )
+
+这里 N = 3。
+
+当 T 较小时：
+
+    L_bottleneck ≈ max_i d_i
+
+因此定义：
+
+    R_bottleneck = -L_bottleneck
+
+即：
+
+    R_bottleneck
+    = -T * log(
+        (1/3) * sum_i exp(d_i / T)
+      )
+
+意义：
+
+    最大 gap 越大 -> reward 越低；
+    最大 gap 被改善 -> reward 明显提高。
+
+当所有任务都满足要求：
+
+    d_det = d_loc = d_spoof = 0
+
+则：
+
+    R_bottleneck = 0
+
+因此该项可以直接解释为：
+“对当前最严重任务缺口的平滑惩罚”。
+
+
+十、为什么 smooth-max 和 softmax weight 有关系
+----------------------------------------------
+定义：
+
+    L_bottleneck
+    = T * log(sum_i exp(d_i / T))
+
+对 d_i 求导：
+
+    ∂L_bottleneck / ∂d_i
+    = exp(d_i/T) / sum_j exp(d_j/T)
+    = w_i
+
+也就是说：
+
+    softmax(d/T)
+
+并不是完全人为的权重设计，
+它正好是 smooth-max bottleneck objective 对各 task gap 的梯度权重。
+
+因此可以形成比较完整的理论解释：
+
+    smooth maximum
+        ↓
+    近似 worst-task gap
+        ↓
+    对各 task gap 的敏感度
+        ↓
+    softmax adaptive weight
+
+
+十一、为什么 A+ 还要加总体性能项
+-------------------------------
+如果只使用：
+
+    R = -L_bottleneck
+
+那么当所有任务已经达标后：
+
+    d_i = 0
+
+模型缺少继续改善性能的动力。
+
+例如：
+
+    P_D 从 0.90 提高到 0.99
+    RMSE 从 100 m 降到 50 m
+
+如果两者原本已经满足要求，
+单纯 gap reward 不会明显鼓励这种进一步提升。
+
+因此建议：
+
+    R_A+
+    = -alpha * L_bottleneck
+      + beta * r_bar
+      - P_constraint
+
+其中：
+
+    r_bar = (r_det + r_loc + r_spoof) / 3
+
+并建议：
+
+    alpha > beta
+
+这样得到两层目标：
+
+第一层：
+    优先消除最严重任务缺口；
+
+第二层：
+    在满足任务要求以后继续提高总体性能。
+
+
+十二、推荐的最终公式
+--------------------
+方案 A（当前版本，优先实现）：
+
+    d_det
+    = max(0, P_D_req - P_D) / P_D_req
+
+    d_loc
+    = max(0, RMSE - RMSE_req) / RMSE_req
+
+    d_spoof
+    = max(0, P_spoof - P_spoof_req) / P_spoof_req
+
+    w_i
+    = exp(d_i/T) / sum_j exp(d_j/T)
+
+    R_A
+    = sum_i w_i * r_i
+      - P_constraint
+
+
+方案 A+（增强版本）：
+
+    L_bottleneck
+    = T * log(
+        (1/3) * sum_i exp(d_i/T)
+      )
+
+    r_bar
+    = (r_det + r_loc + r_spoof) / 3
+
+    R_A+
+    = -alpha * L_bottleneck
+      + beta * r_bar
+      - P_constraint
+
+
+十三、论文中的建议表述
+----------------------
+可以将创新点表述为：
+
+“针对检测、定位和抗欺骗多任务目标之间可能存在的性能失衡问题，
+本文构建基于任务需求缺口（task gap）的瓶颈感知奖励机制。
+首先计算各任务当前性能相对于任务要求的归一化缺口，
+再利用 softmax 将任务缺口映射为状态相关的动态任务权重，
+使未满足要求程度更高的任务获得更高优化优先级，
+从而避免固定加权奖励中优势指标掩盖短板指标的问题。”
+
+如果采用 A+，可以进一步表述：
+
+“进一步使用 log-sum-exp 构造平滑最大任务缺口，
+将多目标优化转化为对 worst-task violation 的连续近似优化，
+同时保留总体性能奖励项，使策略在优先满足任务约束后
+仍具有继续提高综合性能的动力。”
+
+
+十四、实验建议
+--------------
+至少比较：
+
+1. Fixed Weight Reward
+2. Adaptive Weighted Reward（A）
+3. Bottleneck Objective（A+）
+
+重点观察：
+
+1. 三项任务最终性能；
+2. 每项任务达到要求的比例；
+3. 最大任务缺口 max_i d_i；
+4. 三个 gap 随训练过程的变化；
+5. 动态权重 w_i 随训练过程的变化；
+6. 不同 temperature T 的影响；
+7. 是否出现“某项很强但另一项长期不达标”的现象。
+
+
+十五、当前建议
+--------------
+当前 reward.py 可以继续使用方案 A 作为主版本。
+
+即：
+
+    task gap
+        -> softmax dynamic weight
+        -> weighted utility reward
+
+优先先把实验跑通。
+
+之后将 A+：
+
+    smooth-max bottleneck objective
+    + average performance term
+
+作为增强版本或消融实验。
+
+这样论文结构会比较清晰：
+
+    Fixed Reward
+        ↓
+    Adaptive Weighted Reward
+        ↓
+    Explicit Bottleneck Optimization

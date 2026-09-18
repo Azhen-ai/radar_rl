@@ -11,7 +11,7 @@ from itertools import combinations
 
 import numpy as np
 
-from ..models import SpoofingConfig
+from ..dataclasss import SpoofingConfig
 
 
 def compute_false_target_positions(

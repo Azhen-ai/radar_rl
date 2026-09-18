@@ -17,13 +17,15 @@ import numpy as np
 
 from .constraints import evaluate_constraints
 from .geometry import enu_to_lla, lla_to_enu
-from ..models import (
+from ..dataclasss import (
     ConstraintEvaluationInput,
     DetectionConfig,
+    JointRadarState,
     LocalizationConfig,
     RadarAction,
     RadarObservation,
     RadarState,
+    SpoofingConfig,
 )
 from ..radar.detection import (
     compute_combined_detection_probability,
@@ -31,6 +33,12 @@ from ..radar.detection import (
     compute_snr,
 )
 from ..radar.localization import compute_localization_rmse
+from ..radar.spoofing import compute_spoofing_probability
+from ..radar.directions import (
+    compute_detection_directions,
+    compute_localization_directions,
+    compute_spoofing_directions,
+)
 
 
 class RadarEnvironment:
@@ -41,7 +49,7 @@ class RadarEnvironment:
         self.initial_detector_positions_enu: Optional[np.ndarray] = None
         self.rng = np.random.default_rng()
 
-    def reset(self, *, seed: Optional[int] = None):
+    def reset(self, *, seed: Optional[int] = None, joint: bool = False):
         """Start an episode with fixed radars and one randomly placed target.
 
         Radar and target positions are stored externally as LLA, while target
@@ -90,9 +98,9 @@ class RadarEnvironment:
             target_positions=np.asarray(target_position_lla, dtype=float)[None, :],
             step_index=0,
         )
-        return self._observations()
+        return self.joint_state() if joint else self._observations()
 
-    def step(self, action):
+    def step(self, action, *, joint: bool = False):
         """Apply one action per radar and advance the environment by one step.
 
         ``action`` is a sequence of :class:`RadarAction` objects in detector-ID
@@ -146,7 +154,8 @@ class RadarEnvironment:
             "constraints": constraints,
             "action_clipped": bool(np.any(over_limit)),
         }
-        return self._observations(), reward, terminated, truncated, info
+        observation = self.joint_state() if joint else self._observations()
+        return observation, reward, terminated, truncated, info
 
     def evaluate_configuration(self):
         """Calculate cooperative Pd, 2-D TDOA RMSE, and hard constraints."""
@@ -168,6 +177,7 @@ class RadarEnvironment:
         localization_config = LocalizationConfig(
             **self._radar_section("localization", self._default_localization_config())
         )
+        spoofing_config = SpoofingConfig(**self._radar_section("spoofing", self._default_spoofing_config()))
         snr_per_detector = compute_snr(detector_positions_enu, target_position_enu, detection_config)
         detection_probabilities = compute_detection_probability(
             snr_per_detector, detection_config.false_alarm_probability
@@ -179,13 +189,71 @@ class RadarEnvironment:
             snr_per_detector,
             localization_config,
         )
+        spoofing_probability = compute_spoofing_probability(
+            detector_positions_enu, target_position_enu, spoofing_config
+        )
+        physical_directions = np.stack((
+            compute_detection_directions(detector_positions_enu, target_position_enu, detection_config),
+            compute_localization_directions(
+                detector_positions_enu, target_position_enu, detection_config, localization_config
+            ),
+            compute_spoofing_directions(detector_positions_enu, target_position_enu, spoofing_config),
+        ), axis=1)[:, :, :2]
         return {
             "detection_probability": combined_detection_probability,
             "localization_rmse": localization_rmse,
             "constraints": evaluate_constraints(constraint_input).as_dict(),
             "snr_per_detector": snr_per_detector,
             "detection_probabilities": detection_probabilities,
+            "spoofing_probability": spoofing_probability,
+            "physical_directions": physical_directions,
         }
+
+    def joint_state(self) -> JointRadarState:
+        """Build the physics-guided state consumed by ``JointPPOAgent``.
+
+        This is deliberately separate from the per-radar observation API so
+        existing single-agent rollouts remain compatible.  Calling
+        ``reset(joint=True)`` and ``step(actions, joint=True)`` uses this
+        representation directly.
+        """
+        if self.state is None or self.reference_lla is None:
+            raise RuntimeError("reset() must be called before requesting joint_state().")
+        if len(self.state.detector_positions) < 3:
+            raise ValueError("physics-guided JointPPO requires at least three detectors for 2-D TDOA.")
+        metrics = self.evaluate_configuration()
+        detector_positions_enu = lla_to_enu(self.state.detector_positions, self.reference_lla)
+        target_position_enu = lla_to_enu(self.state.target_positions[0], self.reference_lla)
+        rmse = float(metrics["localization_rmse"])
+        rmse_score = 0.0 if np.isposinf(rmse) else 1.0 / (1.0 + rmse / self._rmse_reference())
+        detection_probabilities = np.asarray(metrics["detection_probabilities"], dtype=float)
+        physical_features = np.column_stack((
+            np.log1p(np.asarray(metrics["snr_per_detector"], dtype=float)),
+            detection_probabilities,
+            np.full(len(detector_positions_enu), metrics["detection_probability"]),
+            np.full(len(detector_positions_enu), rmse_score),
+            np.full(len(detector_positions_enu), metrics["spoofing_probability"]),
+        ))
+        observations = np.column_stack((
+            detector_positions_enu[:, :2],
+            np.broadcast_to(target_position_enu[:2], (len(detector_positions_enu), 2)),
+            np.full(len(detector_positions_enu), self.state.step_index),
+        ))
+        global_state = np.concatenate((
+            detector_positions_enu[:, :2].ravel(), target_position_enu[:2],
+            np.array([metrics["detection_probability"], rmse_score, metrics["spoofing_probability"]]),
+        ))
+        dt = float(self._task_option("dt", 1.0))
+        return JointRadarState(
+            detector_positions=self.state.detector_positions,
+            reference_lla=self.reference_lla,
+            observations=observations,
+            physical_directions=metrics["physical_directions"],
+            physical_features=physical_features,
+            action_distances_m=self._detector_speeds(len(detector_positions_enu)) * dt,
+            global_state=global_state,
+            step_index=self.state.step_index,
+        )
 
     def _actions_in_detector_order(self, action: Any) -> list[RadarAction]:
         if isinstance(action, RadarAction):
@@ -259,6 +327,22 @@ class RadarEnvironment:
             "timing_std_scale": 1.57,
             "speed_of_light_m_s": 299_792_458.0,
         }
+
+    @staticmethod
+    def _default_spoofing_config() -> Dict[str, Any]:
+        return {
+            "range_error_m": 70.0,
+            "angle_error_rad": 0.002,
+            "false_target_delay_distance_m": 300.0,
+            "chi_square_alpha": 0.01,
+            "chi_square_dof": 2,
+        }
+
+    def _rmse_reference(self) -> float:
+        reference = float(self._reward_option("rmse_reference", 1000.0))
+        if not np.isfinite(reference) or reference <= 0.0:
+            raise ValueError("reward.rmse_reference must be a positive finite number.")
+        return reference
 
     def _task_option(self, name: str, default: Any) -> Any:
         if isinstance(self.config, Mapping):

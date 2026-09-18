@@ -1,0 +1,185 @@
+"""Networks used by the first JointPPO implementation."""
+
+from __future__ import annotations
+
+import math
+
+import torch
+from torch import Tensor, nn
+from torch.distributions import Dirichlet, Normal
+
+
+def combine_physical_directions(weights: Tensor, physical_directions: Tensor, eps: float = 1e-8) -> Tensor:
+    """Turn the three learned weights into one normalized movement direction.
+
+    ``physical_directions`` may be packed as ``(..., 3 * coordinate_dim)``
+    (the standard 2-D form is six values) or shaped as
+    ``(..., 3, coordinate_dim)``.  A zero resultant remains zero rather than
+    producing NaNs.
+    """
+    weights = torch.as_tensor(weights)
+    directions = torch.as_tensor(physical_directions, dtype=weights.dtype, device=weights.device)
+    if weights.shape[-1] != 3:
+        raise ValueError("weights must contain [w_det, w_loc, w_spoof].")
+    if directions.ndim == weights.ndim and directions.shape[:-1] == weights.shape[:-1]:
+        if directions.shape[-1] % 3:
+            raise ValueError("packed physical_directions length must be divisible by 3.")
+        directions = directions.reshape(*directions.shape[:-1], 3, directions.shape[-1] // 3)
+    if directions.ndim != weights.ndim + 1 or directions.shape[:-2] != weights.shape[:-1] or directions.shape[-2] != 3:
+        raise ValueError("physical_directions must end in (3, coordinate_dim).")
+    resultant = (weights.unsqueeze(-1) * directions).sum(dim=-2)
+    return resultant / resultant.norm(dim=-1, keepdim=True).clamp_min(eps)
+
+
+class JointTransformerActor(nn.Module):
+    """Autoregressive physics-guided policy for a fixed ordering of agents.
+
+    Each token contains its local observation, its three physical directions,
+    its agent id, and the *previous* agent action.  The causal mask therefore
+    prevents an agent from using any future action while allowing teacher
+    forced evaluation of a full joint action in one forward pass.
+    """
+
+    def __init__(
+        self,
+        observation_dim: int,
+        *,
+        num_agents: int,
+        physical_direction_dim: int = 6,
+        weight_dim: int = 3,
+        residual_dim: int = 2,
+        hidden_dim: int = 128,
+        num_layers: int = 2,
+        num_heads: int = 4,
+        dropout: float = 0.0,
+        concentration_floor: float = 0.05,
+    ) -> None:
+        super().__init__()
+        if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, hidden_dim, num_layers, num_heads) <= 0:
+            raise ValueError("network dimensions must be positive.")
+        if hidden_dim % num_heads:
+            raise ValueError("hidden_dim must be divisible by num_heads.")
+        self.observation_dim, self.num_agents = observation_dim, num_agents
+        if weight_dim != 3:
+            raise ValueError("weight_dim must be 3 for [w_det, w_loc, w_spoof].")
+        self.physical_direction_dim = physical_direction_dim
+        self.weight_dim, self.residual_dim = weight_dim, residual_dim
+        self.action_dim = weight_dim + residual_dim
+        self.concentration_floor = concentration_floor
+        self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
+        self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
+        self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
+        self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
+        block = nn.TransformerEncoderLayer(
+            d_model=hidden_dim, nhead=num_heads, dim_feedforward=4 * hidden_dim,
+            dropout=dropout, batch_first=True, activation="gelu", norm_first=True,
+        )
+        self.transformer = nn.TransformerEncoder(block, num_layers=num_layers)
+        self.output_norm = nn.LayerNorm(hidden_dim)
+        self.weight_output = nn.Linear(hidden_dim, weight_dim)
+        self.residual_mean_output = nn.Linear(hidden_dim, residual_dim)
+        self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim)
+
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None) -> tuple[Dirichlet, Normal]:
+        """Return Dirichlet weights and Normal residual-logit distributions.
+
+        Inputs are ``(batch, agents, features)``; unbatched ``(agents,
+        features)`` inputs are accepted too.  ``actions`` contains the actual
+        joint actions and is internally shifted right with an all-zero START
+        embedding.
+        """
+        observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, actions)
+        batch, agents, _ = observations.shape
+        previous = torch.zeros_like(actions)
+        previous[:, 1:] = actions[:, :-1]
+        ids = torch.arange(agents, device=observations.device).expand(batch, -1)
+        tokens = (
+            self.observation_embedding(observations)
+            + self.direction_embedding(physical_directions)
+            + self.previous_action_embedding(previous)
+            + self.agent_embedding(ids)
+        )
+        causal_mask = torch.triu(torch.ones(agents, agents, device=tokens.device, dtype=torch.bool), diagonal=1)
+        encoded = self.transformer(tokens, mask=causal_mask)
+        encoded = self.output_norm(encoded)
+        concentration = torch.nn.functional.softplus(self.weight_output(encoded)) + self.concentration_floor
+        residual_mean = self.residual_mean_output(encoded)
+        residual_std = torch.nn.functional.softplus(self.residual_log_std_output(encoded)) + 1e-4
+        return Dirichlet(concentration), Normal(residual_mean, residual_std)
+
+    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, deterministic: bool = False) -> tuple[Tensor, Tensor]:
+        """Generate actions one radar at a time and return actions/log-probs."""
+        observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
+        generated = torch.zeros_like(actions)
+        log_probs = []
+        for agent_index in range(self.num_agents):
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated)
+            weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
+            residual_logits = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
+            action = torch.cat((weights, residual_logits), dim=-1)
+            generated[:, agent_index] = action
+            log_probs.append(
+                weight_distribution.log_prob(weights.unsqueeze(1)).squeeze(1)[:, agent_index]
+                + residual_distribution.log_prob(residual_logits.unsqueeze(1)).sum(dim=-1).squeeze(1)[:, agent_index]
+            )
+        result_log_probs = torch.stack(log_probs, dim=1)
+        return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
+
+    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor) -> tuple[Tensor, Tensor]:
+        """Teacher-force saved actions and return per-agent log-probs/entropy."""
+        weight_distribution, residual_distribution = self(observations, physical_directions, actions)
+        weights, residual_logits = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
+        log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual_logits).sum(dim=-1)
+        entropy = weight_distribution.entropy() + residual_distribution.entropy().sum(dim=-1)
+        return log_prob, entropy
+
+    def _inputs(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None) -> tuple[Tensor, Tensor, Tensor, bool]:
+        observations = torch.as_tensor(observations, dtype=torch.float32, device=self.weight_output.weight.device)
+        physical_directions = torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device)
+        squeezed = observations.ndim == 2
+        if squeezed:
+            observations, physical_directions = observations.unsqueeze(0), physical_directions.unsqueeze(0)
+        if observations.ndim != 3 or observations.shape[1:] != (self.num_agents, self.observation_dim):
+            raise ValueError(f"observations must have shape (batch, {self.num_agents}, {self.observation_dim}).")
+        if physical_directions.shape != (observations.shape[0], self.num_agents, self.physical_direction_dim):
+            raise ValueError("physical_directions has an incompatible shape.")
+        if actions is None:
+            actions = torch.zeros(observations.shape[0], self.num_agents, self.action_dim, device=observations.device)
+        else:
+            actions = torch.as_tensor(actions, dtype=torch.float32, device=observations.device)
+            if actions.ndim == 2:
+                actions = actions.unsqueeze(0)
+            if actions.shape != (observations.shape[0], self.num_agents, self.action_dim):
+                raise ValueError("actions has an incompatible shape.")
+        return observations, physical_directions, actions, squeezed
+
+
+class CentralizedCritic(nn.Module):
+    """MLP value function using global state plus all local/physical inputs."""
+
+    def __init__(self, observation_dim: int, physical_direction_dim: int, num_agents: int, global_state_dim: int = 0, hidden_dim: int = 256) -> None:
+        super().__init__()
+        self.observation_dim, self.physical_direction_dim = observation_dim, physical_direction_dim
+        self.num_agents, self.global_state_dim = num_agents, global_state_dim
+        input_dim = num_agents * (observation_dim + physical_direction_dim) + global_state_dim
+        self.network = nn.Sequential(nn.Linear(input_dim, hidden_dim), nn.Tanh(), nn.Linear(hidden_dim, hidden_dim), nn.Tanh(), nn.Linear(hidden_dim, 1))
+
+    def forward(self, observations: Tensor, physical_directions: Tensor, global_state: Tensor | None = None) -> Tensor:
+        observations = torch.as_tensor(observations, dtype=torch.float32, device=self.network[0].weight.device)
+        physical_directions = torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device)
+        squeezed = observations.ndim == 2
+        if squeezed:
+            observations, physical_directions = observations.unsqueeze(0), physical_directions.unsqueeze(0)
+        if observations.shape[1:] != (self.num_agents, self.observation_dim) or physical_directions.shape[1:] != (self.num_agents, self.physical_direction_dim):
+            raise ValueError("critic inputs have incompatible shapes.")
+        parts = [observations.flatten(1), physical_directions.flatten(1)]
+        if self.global_state_dim:
+            if global_state is None:
+                raise ValueError("global_state is required by this critic.")
+            global_state = torch.as_tensor(global_state, dtype=torch.float32, device=observations.device)
+            if global_state.ndim == 1:
+                global_state = global_state.unsqueeze(0)
+            if global_state.shape != (observations.shape[0], self.global_state_dim):
+                raise ValueError("global_state has an incompatible shape.")
+            parts.append(global_state)
+        return self.network(torch.cat(parts, dim=1)).squeeze(-1)

@@ -5,7 +5,7 @@ from statistics import NormalDist
 
 import numpy as np
 
-from ..models import DetectionConfig
+from ..dataclasss import DetectionConfig
 
 _BOLTZMANN_CONSTANT = 1.380649e-23
 _SPEED_OF_LIGHT_M_S = 299_792_458.0

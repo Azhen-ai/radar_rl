@@ -5,7 +5,7 @@ import numpy as np
 
 from radar_rl.environment import RadarEnvironment
 from radar_rl.geometry import lla_to_enu
-from radar_rl.models import RadarAction
+from radar_rl.dataclasss import RadarAction
 from radar_rl.agents import RandomAgent
 from radar_rl.rollout import run_episode
 
@@ -130,3 +130,17 @@ def test_random_agents_complete_a_three_step_rollout():
     assert len(trajectory) == 3
     assert trajectory[-1]["step_index"] == 3
     assert all("reward" in transition for transition in trajectory)
+
+
+def test_joint_reset_builds_physics_guided_state_and_reports_spoofing():
+    environment = RadarEnvironment()
+
+    state = environment.reset(seed=3, joint=True)
+    metrics = environment.evaluate_configuration()
+
+    assert state.physical_directions.shape == (3, 3, 2)
+    assert state.physical_features.shape == (3, 5)
+    assert state.observations.shape == (3, 5)
+    assert state.action_distances_m.shape == (3,)
+    assert 0.0 <= metrics["spoofing_probability"] <= 1.0
+    assert np.all(np.isfinite(state.physical_directions))

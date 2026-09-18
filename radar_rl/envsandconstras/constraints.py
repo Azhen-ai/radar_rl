@@ -7,7 +7,7 @@ with :mod:`radar_rl.geometry` before applying these Euclidean constraints.
 
 import numpy as np
 
-from ..models import ConstraintEvaluation, ConstraintEvaluationInput
+from ..dataclasss import ConstraintEvaluation, ConstraintEvaluationInput
 
 
 _GEOMETRY_TOLERANCE_M = 1e-6

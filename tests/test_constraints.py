@@ -8,7 +8,7 @@ from radar_rl.constraints import (
     check_threat_zone,
     evaluate_constraints,
 )
-from radar_rl.models import ConstraintEvaluationInput
+from radar_rl.dataclasss import ConstraintEvaluationInput
 
 
 def test_reachability_uses_initial_position_speed_and_horizon():

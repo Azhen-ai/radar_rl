@@ -1,0 +1,351 @@
+第一版 JointPPO 开发说明
+
+一、目标
+第一版 JointPPO 只完成最核心功能：
+1. 使用 Transformer 建模多雷达联合策略；
+2. 使用自回归方式生成联合动作；
+3. 使用 PPO 完成策略更新；
+4. 接收物理模块输出的三个方向：
+   g_det、g_loc、g_spoof。
+
+联合策略形式：
+
+    pi(a_1,...,a_N | s)
+    = product_i pi(a_i | s, a_<i)
+
+即：
+    a1
+    -> a2 | a1
+    -> a3 | a1,a2
+    -> ...
+
+第一版暂不拆太多文件。
+
+
+二、建议目录结构
+
+algorithm/
+└── jointppo/
+    ├── __init__.py
+    ├── model.py
+    ├── buffer.py
+    └── trainer.py
+
+
+三、model.py
+
+主要包含两个网络：
+
+1. JointTransformerActor
+2. CentralizedCritic
+
+
+1. JointTransformerActor
+
+输入建议包括：
+
+    observation
+    physical_directions
+    previous_actions
+    agent_id
+
+其中：
+
+    physical_directions =
+    [g_det, g_loc, g_spoof]
+
+对于二维部署，每个 agent 的物理方向可表示为：
+
+    [g_det_x, g_det_y,
+     g_loc_x, g_loc_y,
+     g_spoof_x, g_spoof_y]
+
+如果后续加入瓶颈信息，可以再增加：
+
+    [d_det, d_loc, d_spoof]
+
+或者：
+
+    [w_det, w_loc, w_spoof]
+
+
+Transformer token 建议：
+
+    token_i =
+    observation_embedding
+    + physical_direction_embedding
+    + previous_action_embedding
+    + agent_embedding
+
+previous action 使用 shifted action：
+
+    token 1: START
+    token 2: action_1
+    token 3: action_2
+    ...
+
+Transformer 使用 causal mask，保证：
+
+    agent i 只能使用前序 agent 的动作信息，
+    不能看到后续 agent 的动作。
+
+
+2. 动作生成
+
+执行环境时采用真正的自回归生成：
+
+    action_1 = pi(a1 | s)
+
+    action_2 = pi(a2 | s, a1)
+
+    action_3 = pi(a3 | s, a1, a2)
+
+所有 agent 动作生成完成后，再统一执行：
+
+    env.step(joint_action)
+
+不要每生成一个 agent 动作就调用一次 env.step()。
+
+
+3. 第一版动作形式
+
+推荐第一版让 Actor 输出三个物理方向的组合权重：
+
+    action_i =
+    [w_det, w_loc, w_spoof]
+
+例如通过 softmax：
+
+    w_det + w_loc + w_spoof = 1
+
+然后得到实际移动方向：
+
+    d_i =
+    w_det * g_det
+    + w_loc * g_loc
+    + w_spoof * g_spoof
+
+最后归一化：
+
+    move_direction =
+    d_i / (||d_i|| + eps)
+
+这样 JointPPO 学习的是：
+“当前应该更重视哪个物理方向”，
+而不是完全从零学习任意移动方向。
+
+
+4. CentralizedCritic
+
+Critic 不需要 causal mask。
+
+输入：
+
+    global state
+    + all radar observations
+    + physical information
+
+使用 full-attention Transformer 或普通 MLP 都可以。
+
+输出：
+
+    V(s)
+
+第一版如果希望结构简单，Critic 可以先用 MLP；
+Actor 保留 Transformer 即可。
+
+
+四、buffer.py
+
+用于保存 rollout 数据。
+
+至少保存：
+
+    observations
+    physical_directions
+    actions
+    log_probs
+    rewards
+    values
+    dones
+
+训练前计算：
+
+    advantages
+    returns
+
+建议使用 GAE。
+
+
+五、trainer.py
+
+负责 PPO 更新。
+
+联合策略的 log probability：
+
+    log pi_joint
+    =
+    sum_i log pi(a_i | s, a_<i)
+
+PPO ratio：
+
+    ratio =
+    exp(
+        log_pi_new_joint
+        - log_pi_old_joint
+    )
+
+然后使用标准 PPO clipped objective：
+
+    min(
+        ratio * advantage,
+        clip(ratio, 1-eps, 1+eps) * advantage
+    )
+
+同时包括：
+
+    actor loss
+    critic loss
+    entropy bonus
+
+
+六、训练阶段和执行阶段的区别
+
+执行 / rollout：
+
+    必须一个 agent 一个 agent 自回归采样。
+
+训练 / PPO update：
+
+    rollout 中已经保存了真实动作，
+    因此可以构造：
+
+        [START, a1, a2, ...]
+
+    一次 Transformer forward，
+    同时计算所有 agent 的 log probability。
+
+这相当于 teacher forcing，
+训练时不需要重新逐个采样。
+
+
+七、与物理模块的连接
+
+当前物理模块：
+
+    radar/detection.py
+    radar/localization.py
+    radar/spoofing.py
+    radar/directions.py
+
+directions.py 输出：
+
+    g_det
+    g_loc
+    g_spoof
+
+JointPPO 输入这些方向：
+
+    physical_directions
+        ↓
+    JointTransformerActor
+        ↓
+    自回归生成权重
+        ↓
+    组合三个物理方向
+        ↓
+    joint action
+        ↓
+    environment.step()
+
+
+八、第一版暂时不做的内容
+
+暂时不加入：
+
+1. 动态 agent order；
+2. Cross-attention task adaptation；
+3. 复杂的 task-conditioned value；
+4. 多种 Transformer block；
+5. Actor/Critic 过度拆分；
+6. 三维动作；
+7. 复杂的连续动作分布设计。
+
+先完成：
+
+    固定 agent order
+    + causal Transformer
+    + physical direction weights
+    + Joint PPO update
+
+
+九、第一版优先实现顺序
+
+1. model.py
+   - Actor embedding
+   - causal Transformer
+   - autoregressive action generation
+   - Critic
+
+2. buffer.py
+   - rollout storage
+   - GAE
+   - returns
+
+3. trainer.py
+   - joint log probability
+   - PPO ratio
+   - clipped loss
+   - critic loss
+   - entropy
+
+4. 与 environment.py 联调
+
+5. 检查：
+   - action shape
+   - log_prob shape
+   - causal mask
+   - joint action 是否一次性执行
+   - PPO ratio 是否使用 joint log probability
+
+
+十、第一版核心逻辑总结
+
+物理模块：
+
+    state
+      ↓
+    g_det
+    g_loc
+    g_spoof
+
+JointPPO：
+
+    physical directions
+      ↓
+    Transformer
+      ↓
+    a1
+      ↓
+    a2 | a1
+      ↓
+    a3 | a1,a2
+      ↓
+    joint action
+
+PPO：
+
+    joint log probability
+      ↓
+    clipped objective
+      ↓
+    update actor + critic
+
+
+第一版目标不是追求最复杂的 JointPPO，
+而是先验证：
+
+1. 自回归联合策略是否可以稳定训练；
+2. 物理方向是否能帮助策略学习；
+3. Transformer 是否能利用前序 agent action；
+4. 相比普通独立 PPO / MAPPO 是否有性能提升。
