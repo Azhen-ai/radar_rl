@@ -55,6 +55,20 @@ chmod +x scripts/*.sh
 ./scripts/run_train.sh --episodes 5
 ```
 
+训练前建议先标定场景，确认 Pd、RMSE 与 SNR 没有饱和：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\calibrate_scenario.py --samples 256
+```
+
+```bash
+./.venv/bin/python scripts/calibrate_scenario.py --samples 256
+```
+
+默认配置的目标是让联合 Pd、定位 RMSE 和 SNR 在随机初始场景中具有可见变化；
+如果 Pd 的绝大多数分位数都接近 1，或 RMSE 相对 `reward.rmse_reference` 小多个数量级，
+应先重新标定物理/场景参数，再训练。
+
 默认使用 CPU。Windows 上使用 GPU：
 
 ```powershell
@@ -67,23 +81,29 @@ Linux/macOS：
 ./scripts/run_train.sh --device cuda
 ```
 
-训练会逐 episode 输出 JSON 指标，并在 `runs/jointppo/` 保存：
+训练会逐 episode 输出 JSON 指标。每次启动都会在
+`runs/jointppo/YYYYMMDD-HHMMSS/` 创建独立目录，不会覆盖历史训练结果；
+可用 PowerShell 的 `-OutputRoot` 或 CLI 的 `--output-root` 指定其他运行根目录。
+每个运行目录保存：
 
 - `latest.pt`：Actor、Critic、优化器和完成 episode；
-- `metrics.json`：当前训练进程的 episode 指标。
+- `metrics.json`：当前训练进程的 episode 指标；
+- `config.yaml`：本次训练使用的配置快照；
+- `run_metadata.json`：启动时间、设备、随机种子和恢复来源。
 
 训练过程为：`env.reset(joint=True)` 生成包含三类物理方向和物理特征的联合状态；JointPPO 自回归产生“3 个方向权重 + 2 个 residual logits”；环境接收三台雷达的联合动作并执行约束裁剪；每个 episode 后进行一次 PPO 更新。
 
 ## 4. 断点恢复与迁移 checkpoint
 
-复制 `runs/jointppo/latest.pt` 到新电脑的同一路径（或任意可访问路径），然后：
+复制具体运行目录中的 checkpoint，例如
+`runs/jointppo/20260923-223000/latest.pt`，到新电脑后恢复：
 
 ```powershell
-.\scripts\run_train.ps1 -Resume runs\jointppo\latest.pt -Episodes 200
+.\scripts\run_train.ps1 -Resume runs\jointppo\20260923-223000\latest.pt -Episodes 200
 ```
 
 ```bash
-./scripts/run_train.sh --resume runs/jointppo/latest.pt --episodes 200
+./scripts/run_train.sh --resume runs/jointppo/20260923-223000/latest.pt --episodes 200
 ```
 
 `--episodes` 表示总 episode 上限，不是“额外训练次数”。例如 checkpoint 记录 episode 24，传入 `--episodes 200` 将从 25 继续训练到 199。

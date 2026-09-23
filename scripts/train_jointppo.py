@@ -7,6 +7,7 @@ import json
 import os
 import random
 import sys
+from datetime import datetime
 from pathlib import Path
 
 # Some Windows Anaconda installations load Intel OpenMP before Torch loads its
@@ -32,7 +33,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=Path, default=ROOT / "configs" / "default.yaml")
     parser.add_argument("--episodes", type=int, default=None, help="Override training.episodes.")
     parser.add_argument("--device", default="cpu", help="Torch device, for example cpu or cuda.")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "runs" / "jointppo")
+    parser.add_argument(
+        "--output-root", "--output-dir", dest="output_root", type=Path,
+        default=ROOT / "runs" / "jointppo",
+        help="Parent directory; each run is saved in a timestamped child directory.",
+    )
     parser.add_argument("--resume", type=Path, default=None, help="Checkpoint created by this script.")
     return parser.parse_args()
 
@@ -91,6 +96,18 @@ def checkpoint(path: Path, agent: JointPPOAgent, episode: int, config: dict) -> 
     }, path)
 
 
+def create_run_directory(output_root: Path) -> Path:
+    """Create a unique, chronologically sortable directory for one run."""
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+    candidate = output_root / timestamp
+    suffix = 1
+    while candidate.exists():
+        candidate = output_root / f"{timestamp}-{suffix:02d}"
+        suffix += 1
+    candidate.mkdir(parents=True)
+    return candidate
+
+
 def main() -> None:
     args = parse_args()
     config = load_config(args.config)
@@ -113,7 +130,18 @@ def main() -> None:
         agent.policy.optimizer.load_state_dict(saved["optimizer"])
         start_episode = int(saved["episode"]) + 1
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = create_run_directory(args.output_root)
+    (run_dir / "config.yaml").write_text(
+        yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
+    )
+    (run_dir / "run_metadata.json").write_text(json.dumps({
+        "started_at": datetime.now().astimezone().isoformat(),
+        "device": args.device,
+        "seed": seed,
+        "config_path": str(args.config.resolve()),
+        "resume_checkpoint": None if args.resume is None else str(args.resume.resolve()),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"run_dir={run_dir}")
     save_interval = int(setting(config, "save_interval", 25))
     gamma, gae_lambda = float(setting(config, "gamma", 0.99)), float(setting(config, "gae_lambda", 0.95))
     history: list[dict] = []
@@ -175,8 +203,8 @@ def main() -> None:
         history.append(row)
         print(json.dumps(row, ensure_ascii=False))
         if (episode + 1) % save_interval == 0 or episode + 1 == episodes:
-            checkpoint(args.output_dir / "latest.pt", agent, episode, config)
-            (args.output_dir / "metrics.json").write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+            checkpoint(run_dir / "latest.pt", agent, episode, config)
+            (run_dir / "metrics.json").write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

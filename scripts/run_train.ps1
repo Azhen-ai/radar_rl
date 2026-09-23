@@ -2,7 +2,8 @@ param(
     [string]$Config = "configs/default.yaml",
     [int]$Episodes = 0,
     [string]$Device = "cpu",
-    [string]$Resume = ""
+    [string]$Resume = "",
+    [string]$OutputRoot = "runs\jointppo"
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,7 +13,7 @@ if (-not (Test-Path $python)) {
     throw "Virtual environment missing. Run .\scripts\bootstrap.ps1 first."
 }
 
-$arguments = @((Join-Path $root "scripts\train_jointppo.py"), "--config", (Join-Path $root $Config), "--device", $Device)
+$arguments = @((Join-Path $root "scripts\train_jointppo.py"), "--config", (Join-Path $root $Config), "--device", $Device, "--output-root", (Join-Path $root $OutputRoot))
 if ($Episodes -gt 0) { $arguments += @("--episodes", $Episodes) }
 if ($Resume) { $arguments += @("--resume", (Join-Path $root $Resume)) }
 & $python @arguments

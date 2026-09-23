@@ -28,8 +28,10 @@ environment:
     - [0.0, 10000.0, 1000.0]
 
   # 目标初始位置的采样区域。
-  target_spawn_center_enu: [0.0, 0.0, 0.0]  # 采样区域中心 [m]
-  target_spawn_radius: 50000.0               # 水平采样半径 [m]
+  # 目标位于雷达编队前方 30--70 km 的扇形等效区域，避免过近目标使
+  # 当前简化 SNR 模型始终饱和。
+  target_spawn_center_enu: [0.0, 50000.0, 0.0]  # 采样区域中心 [m]
+  target_spawn_radius: 20000.0                  # 水平采样半径 [m]
   target_altitude: 0.0                       # 目标高度 [m]
 
   # 雷达机动及安全约束。
@@ -41,7 +43,7 @@ environment:
 # 奖励函数相关参数
 # -------------------------
 reward:
-  rmse_reference: 1000.0       # 定位 RMSE 的归一化参考尺度 [m]
+  rmse_reference: 100.0        # 定位 RMSE 的归一化参考尺度 [m]
   objective_weights:           # 三项性能效用的固定组合权重
     detection: 0.4
     localization: 0.3
@@ -56,19 +58,21 @@ reward:
 radar:
   # 1) 检测模型参数
   detection:
-    peak_power_w: 1400000.0              # 峰值发射功率 [W]
+    # 当前检测代码使用简化的一程自由空间模型；该值是为保持 Pd 可学习
+    # 而标定的等效功率，不能解释为实际发射机峰值功率。
+    peak_power_w: 0.004                   # 等效功率 [W]
     transmit_gain_dbi: 20.0              # 发射天线增益 [dBi]
     receive_gain_dbi: 20.0               # 接收天线增益 [dBi]
     carrier_frequency_hz: 3000000000.0   # 载频 [Hz]
     receiver_bandwidth_hz: 4000000.0     # 接收机带宽 [Hz]
-    noise_figure_db: 1.8                  # 接收机噪声系数 [dB]
+    noise_figure_db: 3.0                  # 接收机噪声系数 [dB]
     false_alarm_probability: 0.000001    # 单次检测的虚警概率 P_fa
-    system_loss_db: 0.0                   # 系统损耗 [dB]
+    system_loss_db: 3.0                   # 系统损耗 [dB]
     noise_temperature_k: 290.0            # 等效噪声温度 [K]
 
   # 2) TDOA 定位模型参数
   localization:
-    signal_bandwidth_hz: 4000000.0        # 用于时延/TDOA 精度计算的信号带宽 [Hz]
+    signal_bandwidth_hz: 20000000.0       # 用于时延/TDOA 精度计算的信号带宽 [Hz]
     timing_std_scale: 1.57                 # 时延标准差模型中的比例系数；具体作用以定位实现为准
 
   # 3) 抗欺骗模型参数
