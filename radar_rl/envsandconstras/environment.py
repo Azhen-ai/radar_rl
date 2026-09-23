@@ -39,6 +39,7 @@ from ..radar.directions import (
     compute_localization_directions,
     compute_spoofing_directions,
 )
+from ..reward import FixedWeightReward
 
 
 class RadarEnvironment:
@@ -133,7 +134,10 @@ class RadarEnvironment:
         distance = np.linalg.norm(displacement, axis=1)
         max_step_distance = speeds * dt
         scale = np.ones(len(actions), dtype=float)
-        over_limit = distance > max_step_distance
+        # LLA↔ENU round trips introduce sub-millimetre floating-point noise;
+        # do not report a planned max-length JointPPO action as clipped solely
+        # because of that conversion noise.
+        over_limit = distance > max_step_distance + 1e-6
         scale[over_limit] = max_step_distance[over_limit] / distance[over_limit]
         planned_positions_enu = current_positions_enu + displacement * scale[:, None]
         # The first version plans only in the EN plane; radar altitude is fixed.
@@ -145,14 +149,21 @@ class RadarEnvironment:
             step_index=self.state.step_index + 1,
         )
         metrics = self.evaluate_configuration()
-        reward = self.compute_reward(metrics)
+        base_reward = self.compute_reward(metrics)
         constraints = metrics["constraints"]
         terminated = not all(constraints.values())
         truncated = self.state.step_index >= int(self._task_option("max_steps", 100))
+        terminal_penalty = self._terminal_penalty() if terminated else 0.0
+        reward = base_reward - terminal_penalty
+        violated_constraints = [name for name, satisfied in constraints.items() if not satisfied]
         info: Dict[str, Any] = {
             "metrics": metrics,
             "constraints": constraints,
+            "violated_constraints": violated_constraints,
+            "constraint_violations": len(violated_constraints),
             "action_clipped": bool(np.any(over_limit)),
+            "base_reward": float(base_reward),
+            "terminal_penalty": terminal_penalty,
         }
         observation = self.joint_state() if joint else self._observations()
         return observation, reward, terminated, truncated, info
@@ -370,11 +381,10 @@ class RadarEnvironment:
     def compute_reward(self, metrics: Mapping[str, Any]) -> float:
         """Return the planning reward specified by section 2 of the proposal.
 
-        The cooperative detection probability ``Pd`` and 3-D localisation
-        error ``RMSE`` are combined as ``Pd / (1 + RMSE / RMSE_reference)``.
-        A larger ``Pd`` and a smaller localisation error both produce a larger
-        reward, while the normalisation keeps the score finite and comparable
-        across training steps.
+        When spoofing probability is supplied, detection, localisation and
+        anti-spoofing utilities are combined with configurable fixed weights.
+        The anti-spoofing utility is ``1 - P_spoof``.  The legacy two-objective
+        formula remains available for callers that do not supply spoofing.
 
         ``metrics`` must provide ``detection_probability`` (or ``pd``) and
         ``localization_rmse`` (or ``rmse``). Constraint results are optional.
@@ -395,15 +405,28 @@ class RadarEnvironment:
         rmse_reference = float(self._reward_option("rmse_reference", 1000.0))
         if not np.isfinite(rmse_reference) or rmse_reference <= 0.0:
             raise ValueError("reward.rmse_reference must be a positive finite number.")
-        # A singular TDOA geometry reports RMSE=inf. It yields no detection /
-        # localisation reward, but constraint penalties still apply below.
-        reward = 0.0 if np.isposinf(rmse) else pd / (1.0 + rmse / rmse_reference)
-
-        violation_count = self._constraint_violation_count(metrics)
         penalty = float(self._reward_option("constraint_penalty", 0.0))
         if not np.isfinite(penalty) or penalty < 0.0:
             raise ValueError("reward.constraint_penalty must be a non-negative finite number.")
-        return float(reward - penalty * violation_count)
+        if "spoofing_probability" in metrics or "p_spoof" in metrics or "spoofing" in metrics:
+            weights = self._reward_option(
+                "objective_weights", {"detection": 0.4, "localization": 0.3, "spoofing": 0.3}
+            )
+            if not isinstance(weights, Mapping):
+                raise TypeError("reward.objective_weights must be a mapping.")
+            return FixedWeightReward(
+                weights, rmse_reference=rmse_reference, constraint_penalty=penalty
+            ).evaluate(metrics).reward
+
+        # Legacy two-objective path for callers without spoofing metrics.
+        reward = 0.0 if np.isposinf(rmse) else pd / (1.0 + rmse / rmse_reference)
+        return float(reward - penalty * self._constraint_violation_count(metrics))
+
+    def _terminal_penalty(self) -> float:
+        penalty = float(self._reward_option("terminal_penalty", 0.0))
+        if not np.isfinite(penalty) or penalty < 0.0:
+            raise ValueError("reward.terminal_penalty must be a non-negative finite number.")
+        return penalty
 
     @staticmethod
     def _metric(

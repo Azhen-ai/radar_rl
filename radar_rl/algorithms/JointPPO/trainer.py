@@ -10,9 +10,12 @@ from .model import CentralizedCritic, JointTransformerActor
 
 
 class JointPPO:
-    def __init__(self, actor: JointTransformerActor, critic: CentralizedCritic, *, learning_rate: float = 3e-4, clip_ratio: float = 0.2, value_coef: float = 0.5, entropy_coef: float = 0.01, max_grad_norm: float = 0.5, device: str | torch.device = "cpu") -> None:
+    def __init__(self, actor: JointTransformerActor, critic: CentralizedCritic, *, learning_rate: float = 3e-4, clip_ratio: float = 0.2, value_coef: float = 0.5, entropy_coef: float = 0.01, max_grad_norm: float = 0.5, target_kl: float | None = 0.02, device: str | torch.device = "cpu") -> None:
         self.device = torch.device(device); self.actor, self.critic = actor.to(self.device), critic.to(self.device)
         self.clip_ratio, self.value_coef, self.entropy_coef, self.max_grad_norm = clip_ratio, value_coef, entropy_coef, max_grad_norm
+        if target_kl is not None and (not isinstance(target_kl, (int, float)) or target_kl <= 0.0):
+            raise ValueError("target_kl must be a positive number or None.")
+        self.target_kl = None if target_kl is None else float(target_kl)
         self.optimizer = torch.optim.Adam(list(actor.parameters()) + list(critic.parameters()), lr=learning_rate)
 
     @torch.no_grad()
@@ -27,6 +30,7 @@ class JointPPO:
         advantages = (advantages - advantages.mean()) / (advantages.std(unbiased=False) + 1e-8)
         minibatch_size = size if minibatch_size is None else min(minibatch_size, size)
         metrics = {"actor_loss": 0.0, "critic_loss": 0.0, "entropy": 0.0, "approx_kl": 0.0}; updates = 0
+        early_stopped = False
         for _ in range(epochs):
             for indices in torch.randperm(size, device=self.device).split(minibatch_size):
                 obs, directions, actions = batch["observations"][indices], batch["physical_directions"][indices], batch["actions"][indices]
@@ -39,8 +43,17 @@ class JointPPO:
                 critic_loss = nn.functional.mse_loss(values, batch["returns"][indices]); entropy = entropy_per_agent.sum(dim=-1).mean()
                 loss = actor_loss + self.value_coef * critic_loss - self.entropy_coef * entropy
                 self.optimizer.zero_grad(); loss.backward(); nn.utils.clip_grad_norm_(list(self.actor.parameters()) + list(self.critic.parameters()), self.max_grad_norm); self.optimizer.step()
-                metrics["actor_loss"] += actor_loss.item(); metrics["critic_loss"] += critic_loss.item(); metrics["entropy"] += entropy.item(); metrics["approx_kl"] += (batch["old_log_probs"][indices] - new_joint).mean().item(); updates += 1
-        return {name: value / updates for name, value in metrics.items()}
+                approximate_kl = (batch["old_log_probs"][indices] - new_joint).mean().item()
+                metrics["actor_loss"] += actor_loss.item(); metrics["critic_loss"] += critic_loss.item(); metrics["entropy"] += entropy.item(); metrics["approx_kl"] += approximate_kl; updates += 1
+                if self.target_kl is not None and abs(approximate_kl) > self.target_kl:
+                    early_stopped = True
+                    break
+            if early_stopped:
+                break
+        result = {name: value / updates for name, value in metrics.items()}
+        result["updates"] = float(updates)
+        result["early_stopped"] = float(early_stopped)
+        return result
 
 
 # Existing code referred to the algorithm generically as PPO.

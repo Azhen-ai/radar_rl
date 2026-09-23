@@ -42,7 +42,12 @@ environment:
 # -------------------------
 reward:
   rmse_reference: 1000.0       # 定位 RMSE 的归一化参考尺度 [m]
-  constraint_penalty: 10.0     # 违反场景/安全约束时使用的惩罚系数
+  objective_weights:           # 三项性能效用的固定组合权重
+    detection: 0.4
+    localization: 0.3
+    spoofing: 0.3
+  constraint_penalty: 10.0     # 每一项违反的硬约束惩罚
+  terminal_penalty: 5.0        # 发生硬约束终止时额外施加一次的惩罚
 
 # -------------------------
 # 雷达任务模型
@@ -94,6 +99,7 @@ training:
     value_coef: 0.5
     entropy_coef: 0.01
     max_grad_norm: 0.5
+    target_kl: 0.02
     residual_scale: 0.1
     hidden_dim: 128
     critic_hidden_dim: 256

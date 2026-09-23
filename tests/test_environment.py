@@ -34,6 +34,20 @@ def test_compute_reward_applies_one_penalty_per_violated_constraint():
     assert reward == pytest.approx(0.8 / 1.02 - 10.0)
 
 
+def test_compute_reward_includes_anti_spoofing_when_metric_is_available():
+    environment = RadarEnvironment(
+        {"reward": {"rmse_reference": 100.0, "objective_weights": {
+            "detection": 0.4, "localization": 0.3, "spoofing": 0.3,
+        }}}
+    )
+
+    reward = environment.compute_reward(
+        {"pd": 0.8, "rmse": 100.0, "p_spoof": 0.25}
+    )
+
+    assert reward == pytest.approx(0.4 * 0.8 + 0.3 * 0.5 + 0.3 * 0.75)
+
+
 def test_compute_reward_rejects_invalid_detection_probability():
     with pytest.raises(ValueError, match="detection_probability"):
         RadarEnvironment().compute_reward({"pd": 1.1, "rmse": 20.0})

@@ -73,6 +73,7 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         value_coef=float(setting(config, "value_coef", 0.5)),
         entropy_coef=float(setting(config, "entropy_coef", 0.01)),
         max_grad_norm=float(setting(config, "max_grad_norm", 0.5)),
+        target_kl=setting(config, "target_kl", 0.02),
         device=device,
     )
     return JointPPOAgent(policy, residual_scale=float(setting(config, "residual_scale", 0.1)))
@@ -120,9 +121,12 @@ def main() -> None:
         state = env.reset(seed=seed + episode, joint=True)
         buffer = JointRolloutBuffer(gamma=gamma, gae_lambda=gae_lambda)
         total_reward = 0.0
+        detection_values, rmse_values, spoofing_values = [], [], []
+        clipped_steps = 0
+        final_info = None
         while True:
             actions, policy_step = agent.act_with_details(state)
-            next_state, reward, terminated, truncated, _ = env.step(actions, joint=True)
+            next_state, reward, terminated, truncated, info = env.step(actions, joint=True)
             done = terminated or truncated
             buffer.add(
                 state.policy_observations,
@@ -135,6 +139,12 @@ def main() -> None:
                 global_state=state.global_state,
             )
             total_reward += reward
+            metrics = info["metrics"]
+            detection_values.append(float(metrics["detection_probability"]))
+            rmse_values.append(float(metrics["localization_rmse"]))
+            spoofing_values.append(float(metrics["spoofing_probability"]))
+            clipped_steps += int(info["action_clipped"])
+            final_info = info
             state = next_state
             if done:
                 break
@@ -144,7 +154,24 @@ def main() -> None:
             epochs=int(setting(config, "update_epochs", 4)),
             minibatch_size=setting(config, "minibatch_size", None),
         )
-        row = {"episode": episode, "reward": total_reward, "steps": len(buffer), **update_metrics}
+        row = {
+            "episode": episode,
+            "reward": total_reward,
+            "steps": len(buffer),
+            "mean_detection_probability": float(np.mean(detection_values)),
+            "final_detection_probability": detection_values[-1],
+            "mean_localization_rmse": float(np.mean(rmse_values)),
+            "final_localization_rmse": rmse_values[-1],
+            "mean_spoofing_probability": float(np.mean(spoofing_values)),
+            "final_spoofing_probability": spoofing_values[-1],
+            "action_clipped_rate": clipped_steps / len(buffer),
+            "terminated": bool(terminated),
+            "truncated": bool(truncated),
+            "violated_constraints": final_info["violated_constraints"],
+            "constraint_violations": final_info["constraint_violations"],
+            "terminal_penalty": final_info["terminal_penalty"],
+            **update_metrics,
+        }
         history.append(row)
         print(json.dumps(row, ensure_ascii=False))
         if (episode + 1) % save_interval == 0 or episode + 1 == episodes:
