@@ -24,6 +24,20 @@ class JointPPO:
         value = self.critic(observations, physical_directions, global_state)
         return actions, log_probs, value
 
+    @torch.no_grad()
+    def action_diagnostics(self, observations, physical_directions, actions) -> dict[str, torch.Tensor]:
+        """Return distribution diagnostics for an already sampled joint action."""
+        _, residual_distribution = self.actor(observations, physical_directions, actions)
+        residual_std = residual_distribution.scale
+        if torch.as_tensor(observations).ndim == 2:
+            residual_std = residual_std.squeeze(0)
+        return {"residual_std": residual_std}
+
+    def set_entropy_coef(self, value: float) -> None:
+        if not isinstance(value, (int, float)) or not torch.isfinite(torch.tensor(value)) or value < 0.0:
+            raise ValueError("entropy_coef must be a non-negative finite number.")
+        self.entropy_coef = float(value)
+
     def update(self, buffer: JointRolloutBuffer, *, epochs: int = 4, minibatch_size: int | None = None) -> dict[str, float]:
         batch = buffer.as_tensors(self.device); size = len(buffer)
         advantages = batch["advantages"]
@@ -51,6 +65,7 @@ class JointPPO:
             if early_stopped:
                 break
         result = {name: value / updates for name, value in metrics.items()}
+        result["entropy_coef"] = self.entropy_coef
         result["updates"] = float(updates)
         result["early_stopped"] = float(early_stopped)
         return result

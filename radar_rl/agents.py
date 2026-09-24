@@ -79,6 +79,7 @@ class JointPolicyStep:
     actions: np.ndarray
     log_probs: np.ndarray
     value: float
+    residual_std: Optional[np.ndarray] = None
 
 
 class JointRLAgent(ABC):
@@ -148,6 +149,15 @@ class JointPPOAgent(JointRLAgent):
 
         weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:]
         residual = self.residual_scale * np.tanh(residual_logits)
+        residual_std = None
+        diagnostics = getattr(self.policy, "action_diagnostics", None)
+        if callable(diagnostics):
+            diagnostic_values = diagnostics(state.policy_observations, packed_directions, policy_actions)
+            if not isinstance(diagnostic_values, dict) or "residual_std" not in diagnostic_values:
+                raise ValueError("policy action_diagnostics must return a residual_std entry.")
+            residual_std = _as_numpy(diagnostic_values["residual_std"], "residual_std")
+            if residual_std.shape != (count, 2) or not np.all(np.isfinite(residual_std)):
+                raise ValueError("policy residual_std must have finite shape (num_agents, 2).")
         direction = np.sum(weights[:, :, None] * state.physical_directions, axis=1) + residual
         norm = np.linalg.norm(direction, axis=1, keepdims=True)
         direction = np.divide(direction, norm, out=np.zeros_like(direction), where=norm > 1e-12)
@@ -163,7 +173,7 @@ class JointPPOAgent(JointRLAgent):
         ]
         policy_step = JointPolicyStep(
             weights=weights, residual_logits=residual_logits, residual=residual,
-            actions=policy_actions, log_probs=log_probs, value=value,
+            actions=policy_actions, log_probs=log_probs, value=value, residual_std=residual_std,
         )
         self.last_policy_step = policy_step
         return actions, policy_step

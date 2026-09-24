@@ -66,6 +66,7 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         num_layers=int(setting(config, "num_layers", 2)),
         num_heads=int(setting(config, "num_heads", 4)),
         dropout=float(setting(config, "dropout", 0.0)),
+        max_residual_std=setting(config, "max_residual_std", 1.0),
     )
     critic = CentralizedCritic(
         observation_dim, 6, count, global_state_dim=len(state.global_state),
@@ -144,12 +145,17 @@ def main() -> None:
     print(f"run_dir={run_dir}")
     save_interval = int(setting(config, "save_interval", 25))
     gamma, gae_lambda = float(setting(config, "gamma", 0.99)), float(setting(config, "gae_lambda", 0.95))
+    entropy_coef_start = float(setting(config, "entropy_coef", 0.01))
+    entropy_coef_final = float(setting(config, "entropy_coef_final", 0.001))
+    if entropy_coef_final < 0.0:
+        raise ValueError("entropy_coef_final must be non-negative.")
     history: list[dict] = []
     for episode in range(start_episode, episodes):
         state = env.reset(seed=seed + episode, joint=True)
         buffer = JointRolloutBuffer(gamma=gamma, gae_lambda=gae_lambda)
         total_reward = 0.0
         detection_values, rmse_values, spoofing_values = [], [], []
+        residual_std_values, residual_saturation_values = [], []
         clipped_steps = 0
         final_info = None
         while True:
@@ -171,12 +177,17 @@ def main() -> None:
             detection_values.append(float(metrics["detection_probability"]))
             rmse_values.append(float(metrics["localization_rmse"]))
             spoofing_values.append(float(metrics["spoofing_probability"]))
+            residual_saturation_values.append(float(np.mean(np.abs(np.tanh(policy_step.residual_logits)))))
+            if policy_step.residual_std is not None:
+                residual_std_values.extend(policy_step.residual_std.ravel())
             clipped_steps += int(info["action_clipped"])
             final_info = info
             state = next_state
             if done:
                 break
         buffer.compute_returns_and_advantages()
+        progress = episode / max(episodes - 1, 1)
+        agent.policy.set_entropy_coef(entropy_coef_start + progress * (entropy_coef_final - entropy_coef_start))
         update_metrics = agent.update(
             buffer,
             epochs=int(setting(config, "update_epochs", 4)),
@@ -193,6 +204,10 @@ def main() -> None:
             "mean_spoofing_probability": float(np.mean(spoofing_values)),
             "final_spoofing_probability": spoofing_values[-1],
             "action_clipped_rate": clipped_steps / len(buffer),
+            "mean_residual_std": None if not residual_std_values else float(np.mean(residual_std_values)),
+            "p95_residual_std": None if not residual_std_values else float(np.percentile(residual_std_values, 95)),
+            "max_residual_std": None if not residual_std_values else float(np.max(residual_std_values)),
+            "mean_residual_tanh_abs": float(np.mean(residual_saturation_values)),
             "terminated": bool(terminated),
             "truncated": bool(truncated),
             "violated_constraints": final_info["violated_constraints"],

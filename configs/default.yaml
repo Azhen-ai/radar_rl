@@ -102,6 +102,8 @@ training:
     clip_ratio: 0.2
     value_coef: 0.5
     entropy_coef: 0.01
+    entropy_coef_final: 0.001    # 线性退火至该值，避免后期持续放大探索噪声
+    max_residual_std: 1.0        # residual-logit 高斯分布的标准差上限
     max_grad_norm: 0.5
     target_kl: 0.02
     residual_scale: 0.1

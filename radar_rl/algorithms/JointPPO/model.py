@@ -53,6 +53,7 @@ class JointTransformerActor(nn.Module):
         num_heads: int = 4,
         dropout: float = 0.0,
         concentration_floor: float = 0.05,
+        max_residual_std: float | None = None,
     ) -> None:
         super().__init__()
         if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, hidden_dim, num_layers, num_heads) <= 0:
@@ -65,7 +66,10 @@ class JointTransformerActor(nn.Module):
         self.physical_direction_dim = physical_direction_dim
         self.weight_dim, self.residual_dim = weight_dim, residual_dim
         self.action_dim = weight_dim + residual_dim
+        if max_residual_std is not None and (not math.isfinite(max_residual_std) or max_residual_std <= 0.0):
+            raise ValueError("max_residual_std must be a positive finite number or None.")
         self.concentration_floor = concentration_floor
+        self.max_residual_std = max_residual_std
         self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
         self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
         self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
@@ -105,6 +109,8 @@ class JointTransformerActor(nn.Module):
         concentration = torch.nn.functional.softplus(self.weight_output(encoded)) + self.concentration_floor
         residual_mean = self.residual_mean_output(encoded)
         residual_std = torch.nn.functional.softplus(self.residual_log_std_output(encoded)) + 1e-4
+        if self.max_residual_std is not None:
+            residual_std = residual_std.clamp(max=self.max_residual_std)
         return Dirichlet(concentration), Normal(residual_mean, residual_std)
 
     def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, deterministic: bool = False) -> tuple[Tensor, Tensor]:
