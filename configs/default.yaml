@@ -102,8 +102,10 @@ training:
     clip_ratio: 0.2
     value_coef: 0.5
     entropy_coef: 0.01
-    entropy_coef_final: 0.001    # 线性退火至该值，避免后期持续放大探索噪声
-    max_residual_std: 1.0        # residual-logit 高斯分布的标准差上限
+    entropy_coef_final: 0.0      # 退火结束后不再显式奖励熵
+    entropy_anneal_fraction: 0.7 # 前 70% episode 从 entropy_coef 线性退火到最终值
+    # 策略以 tanh(Normal) 产生 [-1, 1] 的 residual；此项限制其潜变量 Normal 的标准差。
+    max_residual_std: 1.0
     max_grad_norm: 0.5
     target_kl: 0.02
     residual_scale: 0.1

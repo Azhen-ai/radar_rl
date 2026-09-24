@@ -27,11 +27,14 @@ class JointPPO:
     @torch.no_grad()
     def action_diagnostics(self, observations, physical_directions, actions) -> dict[str, torch.Tensor]:
         """Return distribution diagnostics for an already sampled joint action."""
-        _, residual_distribution = self.actor(observations, physical_directions, actions)
+        weight_distribution, residual_distribution = self.actor(observations, physical_directions, actions)
         residual_std = residual_distribution.scale
         if torch.as_tensor(observations).ndim == 2:
             residual_std = residual_std.squeeze(0)
-        return {"residual_std": residual_std}
+        concentration = weight_distribution.concentration
+        if torch.as_tensor(observations).ndim == 2:
+            concentration = concentration.squeeze(0)
+        return {"residual_std": residual_std, "dirichlet_concentration": concentration}
 
     def set_entropy_coef(self, value: float) -> None:
         if not isinstance(value, (int, float)) or not torch.isfinite(torch.tensor(value)) or value < 0.0:

@@ -9,6 +9,45 @@ from torch import Tensor, nn
 from torch.distributions import Dirichlet, Normal
 
 
+class SquashedNormal:
+    """A ``tanh``-transformed diagonal Normal distribution.
+
+    The policy stores and scores the *executed*, bounded residual rather than
+    an unbounded latent logit.  ``entropy`` is a reparameterised one-sample
+    estimate of the transformed distribution entropy; Normal has no closed
+    form entropy after ``tanh``.
+    """
+
+    _eps = 1e-6
+
+    def __init__(self, mean: Tensor, std: Tensor) -> None:
+        self.base_dist = Normal(mean, std)
+
+    @property
+    def mean(self) -> Tensor:
+        return torch.tanh(self.base_dist.mean)
+
+    @property
+    def scale(self) -> Tensor:
+        """Latent-Normal standard deviation, retained for diagnostics."""
+        return self.base_dist.scale
+
+    def sample(self) -> Tensor:
+        return torch.tanh(self.base_dist.sample())
+
+    def log_prob(self, value: Tensor) -> Tensor:
+        value = value.clamp(-1.0 + self._eps, 1.0 - self._eps)
+        latent = torch.atanh(value)
+        # Change of variables: log p(tanh(z)) = log p(z) - log|dy/dz|.
+        log_jacobian = torch.log1p(-value.square())
+        return self.base_dist.log_prob(latent) - log_jacobian
+
+    def entropy(self) -> Tensor:
+        latent = self.base_dist.rsample()
+        value = torch.tanh(latent)
+        return -self.log_prob(value)
+
+
 def combine_physical_directions(weights: Tensor, physical_directions: Tensor, eps: float = 1e-8) -> Tensor:
     """Turn the three learned weights into one normalized movement direction.
 
@@ -84,8 +123,8 @@ class JointTransformerActor(nn.Module):
         self.residual_mean_output = nn.Linear(hidden_dim, residual_dim)
         self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim)
 
-    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None) -> tuple[Dirichlet, Normal]:
-        """Return Dirichlet weights and Normal residual-logit distributions.
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
+        """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
 
         Inputs are ``(batch, agents, features)``; unbatched ``(agents,
         features)`` inputs are accepted too.  ``actions`` contains the actual
@@ -111,7 +150,7 @@ class JointTransformerActor(nn.Module):
         residual_std = torch.nn.functional.softplus(self.residual_log_std_output(encoded)) + 1e-4
         if self.max_residual_std is not None:
             residual_std = residual_std.clamp(max=self.max_residual_std)
-        return Dirichlet(concentration), Normal(residual_mean, residual_std)
+        return Dirichlet(concentration), SquashedNormal(residual_mean, residual_std)
 
     def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, deterministic: bool = False) -> tuple[Tensor, Tensor]:
         """Generate actions one radar at a time and return actions/log-probs."""
@@ -121,12 +160,12 @@ class JointTransformerActor(nn.Module):
         for agent_index in range(self.num_agents):
             weight_distribution, residual_distribution = self(observations, physical_directions, generated)
             weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
-            residual_logits = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
-            action = torch.cat((weights, residual_logits), dim=-1)
+            residual = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
+            action = torch.cat((weights, residual), dim=-1)
             generated[:, agent_index] = action
             log_probs.append(
                 weight_distribution.log_prob(weights.unsqueeze(1)).squeeze(1)[:, agent_index]
-                + residual_distribution.log_prob(residual_logits.unsqueeze(1)).sum(dim=-1).squeeze(1)[:, agent_index]
+                + residual_distribution.log_prob(residual.unsqueeze(1)).sum(dim=-1).squeeze(1)[:, agent_index]
             )
         result_log_probs = torch.stack(log_probs, dim=1)
         return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
@@ -134,8 +173,8 @@ class JointTransformerActor(nn.Module):
     def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor) -> tuple[Tensor, Tensor]:
         """Teacher-force saved actions and return per-agent log-probs/entropy."""
         weight_distribution, residual_distribution = self(observations, physical_directions, actions)
-        weights, residual_logits = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
-        log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual_logits).sum(dim=-1)
+        weights, residual = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
+        log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual).sum(dim=-1)
         entropy = weight_distribution.entropy() + residual_distribution.entropy().sum(dim=-1)
         return log_prob, entropy
 

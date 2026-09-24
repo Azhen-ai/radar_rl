@@ -80,6 +80,7 @@ class JointPolicyStep:
     log_probs: np.ndarray
     value: float
     residual_std: Optional[np.ndarray] = None
+    dirichlet_concentration: Optional[np.ndarray] = None
 
 
 class JointRLAgent(ABC):
@@ -107,7 +108,8 @@ class JointPPOAgent(JointRLAgent):
     :class:`radar_rl.algorithms.JointPPO.JointPPO` 的接口一致。环境仍是
     速度、威胁区和间距约束的最终裁决者；本类仅根据状态给出的期望步长
     沿融合后的物理方向生成目的地。策略动作的前 3 维为物理权重，后 2
-    维是先经 ``tanh``、再乘以 ``residual_scale`` 的二维 residual。
+    维是已被策略 ``tanh`` 限制在 ``[-1, 1]``、再乘以
+    ``residual_scale`` 的二维 residual。
     """
 
     def __init__(self, policy: Any, *, residual_scale: float = 0.1) -> None:
@@ -148,8 +150,9 @@ class JointPPOAgent(JointRLAgent):
             raise ValueError("policy log_probs must have finite shape (num_agents,).")
 
         weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:]
-        residual = self.residual_scale * np.tanh(residual_logits)
+        residual = self.residual_scale * residual_logits
         residual_std = None
+        dirichlet_concentration = None
         diagnostics = getattr(self.policy, "action_diagnostics", None)
         if callable(diagnostics):
             diagnostic_values = diagnostics(state.policy_observations, packed_directions, policy_actions)
@@ -158,6 +161,10 @@ class JointPPOAgent(JointRLAgent):
             residual_std = _as_numpy(diagnostic_values["residual_std"], "residual_std")
             if residual_std.shape != (count, 2) or not np.all(np.isfinite(residual_std)):
                 raise ValueError("policy residual_std must have finite shape (num_agents, 2).")
+            if "dirichlet_concentration" in diagnostic_values:
+                dirichlet_concentration = _as_numpy(diagnostic_values["dirichlet_concentration"], "dirichlet_concentration")
+                if dirichlet_concentration.shape != (count, 3) or not np.all(np.isfinite(dirichlet_concentration)):
+                    raise ValueError("policy dirichlet_concentration must have finite shape (num_agents, 3).")
         direction = np.sum(weights[:, :, None] * state.physical_directions, axis=1) + residual
         norm = np.linalg.norm(direction, axis=1, keepdims=True)
         direction = np.divide(direction, norm, out=np.zeros_like(direction), where=norm > 1e-12)
@@ -174,6 +181,7 @@ class JointPPOAgent(JointRLAgent):
         policy_step = JointPolicyStep(
             weights=weights, residual_logits=residual_logits, residual=residual,
             actions=policy_actions, log_probs=log_probs, value=value, residual_std=residual_std,
+            dirichlet_concentration=dirichlet_concentration,
         )
         self.last_policy_step = policy_step
         return actions, policy_step

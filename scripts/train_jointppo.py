@@ -146,16 +146,19 @@ def main() -> None:
     save_interval = int(setting(config, "save_interval", 25))
     gamma, gae_lambda = float(setting(config, "gamma", 0.99)), float(setting(config, "gae_lambda", 0.95))
     entropy_coef_start = float(setting(config, "entropy_coef", 0.01))
-    entropy_coef_final = float(setting(config, "entropy_coef_final", 0.001))
-    if entropy_coef_final < 0.0:
-        raise ValueError("entropy_coef_final must be non-negative.")
+    entropy_coef_final = float(setting(config, "entropy_coef_final", 0.0))
+    entropy_anneal_fraction = float(setting(config, "entropy_anneal_fraction", 0.7))
+    if entropy_coef_start < 0.0 or entropy_coef_final < 0.0:
+        raise ValueError("entropy coefficients must be non-negative.")
+    if not 0.0 < entropy_anneal_fraction <= 1.0:
+        raise ValueError("entropy_anneal_fraction must be in (0, 1].")
     history: list[dict] = []
     for episode in range(start_episode, episodes):
         state = env.reset(seed=seed + episode, joint=True)
         buffer = JointRolloutBuffer(gamma=gamma, gae_lambda=gae_lambda)
         total_reward = 0.0
         detection_values, rmse_values, spoofing_values = [], [], []
-        residual_std_values, residual_saturation_values = [], []
+        residual_std_values, residual_saturation_values, residual_abs_values, concentration_values = [], [], [], []
         clipped_steps = 0
         final_info = None
         while True:
@@ -177,9 +180,12 @@ def main() -> None:
             detection_values.append(float(metrics["detection_probability"]))
             rmse_values.append(float(metrics["localization_rmse"]))
             spoofing_values.append(float(metrics["spoofing_probability"]))
-            residual_saturation_values.append(float(np.mean(np.abs(np.tanh(policy_step.residual_logits)))))
+            residual_saturation_values.extend((np.abs(policy_step.residual_logits) >= 0.95).ravel())
+            residual_abs_values.extend(np.abs(policy_step.residual_logits).ravel())
             if policy_step.residual_std is not None:
                 residual_std_values.extend(policy_step.residual_std.ravel())
+            if policy_step.dirichlet_concentration is not None:
+                concentration_values.extend(policy_step.dirichlet_concentration.ravel())
             clipped_steps += int(info["action_clipped"])
             final_info = info
             state = next_state
@@ -187,7 +193,8 @@ def main() -> None:
                 break
         buffer.compute_returns_and_advantages()
         progress = episode / max(episodes - 1, 1)
-        agent.policy.set_entropy_coef(entropy_coef_start + progress * (entropy_coef_final - entropy_coef_start))
+        anneal_progress = min(progress / entropy_anneal_fraction, 1.0)
+        agent.policy.set_entropy_coef(entropy_coef_start + anneal_progress * (entropy_coef_final - entropy_coef_start))
         update_metrics = agent.update(
             buffer,
             epochs=int(setting(config, "update_epochs", 4)),
@@ -207,7 +214,10 @@ def main() -> None:
             "mean_residual_std": None if not residual_std_values else float(np.mean(residual_std_values)),
             "p95_residual_std": None if not residual_std_values else float(np.percentile(residual_std_values, 95)),
             "max_residual_std": None if not residual_std_values else float(np.max(residual_std_values)),
-            "mean_residual_tanh_abs": float(np.mean(residual_saturation_values)),
+            "residual_saturation_rate": float(np.mean(residual_saturation_values)),
+            "mean_abs_squashed_residual": float(np.mean(residual_abs_values)),
+            "mean_dirichlet_concentration": None if not concentration_values else float(np.mean(concentration_values)),
+            "min_dirichlet_concentration": None if not concentration_values else float(np.min(concentration_values)),
             "terminated": bool(terminated),
             "truncated": bool(truncated),
             "violated_constraints": final_info["violated_constraints"],
