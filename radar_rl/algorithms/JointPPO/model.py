@@ -92,6 +92,7 @@ class JointTransformerActor(nn.Module):
         num_heads: int = 4,
         dropout: float = 0.0,
         concentration_floor: float = 0.05,
+        min_residual_std: float = 0.05,
         max_residual_std: float | None = None,
     ) -> None:
         super().__init__()
@@ -105,10 +106,13 @@ class JointTransformerActor(nn.Module):
         self.physical_direction_dim = physical_direction_dim
         self.weight_dim, self.residual_dim = weight_dim, residual_dim
         self.action_dim = weight_dim + residual_dim
-        if max_residual_std is not None and (not math.isfinite(max_residual_std) or max_residual_std <= 0.0):
-            raise ValueError("max_residual_std must be a positive finite number or None.")
+        if not math.isfinite(min_residual_std) or min_residual_std <= 0.0:
+            raise ValueError("min_residual_std must be a positive finite number.")
+        if max_residual_std is not None and (not math.isfinite(max_residual_std) or max_residual_std <= min_residual_std):
+            raise ValueError("max_residual_std must be finite and greater than min_residual_std, or None.")
         self.concentration_floor = concentration_floor
-        self.max_residual_std = max_residual_std
+        self.min_residual_std = float(min_residual_std)
+        self.max_residual_std = None if max_residual_std is None else float(max_residual_std)
         self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
         self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
         self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
@@ -147,9 +151,14 @@ class JointTransformerActor(nn.Module):
         encoded = self.output_norm(encoded)
         concentration = torch.nn.functional.softplus(self.weight_output(encoded)) + self.concentration_floor
         residual_mean = self.residual_mean_output(encoded)
-        residual_std = torch.nn.functional.softplus(self.residual_log_std_output(encoded)) + 1e-4
+        raw_residual_std = self.residual_log_std_output(encoded)
         if self.max_residual_std is not None:
-            residual_std = residual_std.clamp(max=self.max_residual_std)
+            # A sigmoid interval is deliberately used instead of clamp(): once
+            # clamp saturates, its zero gradient prevents PPO from reducing an
+            # over-exploratory residual standard deviation later in training.
+            residual_std = self.min_residual_std + (self.max_residual_std - self.min_residual_std) * torch.sigmoid(raw_residual_std)
+        else:
+            residual_std = torch.nn.functional.softplus(raw_residual_std) + self.min_residual_std
         return Dirichlet(concentration), SquashedNormal(residual_mean, residual_std)
 
     def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, deterministic: bool = False) -> tuple[Tensor, Tensor]:
@@ -170,13 +179,14 @@ class JointTransformerActor(nn.Module):
         result_log_probs = torch.stack(log_probs, dim=1)
         return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
 
-    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor) -> tuple[Tensor, Tensor]:
+    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Teacher-force saved actions and return per-agent log-probs/entropy."""
         weight_distribution, residual_distribution = self(observations, physical_directions, actions)
         weights, residual = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
         log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual).sum(dim=-1)
-        entropy = weight_distribution.entropy() + residual_distribution.entropy().sum(dim=-1)
-        return log_prob, entropy
+        weight_entropy = weight_distribution.entropy()
+        residual_entropy = residual_distribution.entropy().sum(dim=-1)
+        return log_prob, weight_entropy, residual_entropy, residual_distribution.scale
 
     def _inputs(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None) -> tuple[Tensor, Tensor, Tensor, bool]:
         observations = torch.as_tensor(observations, dtype=torch.float32, device=self.weight_output.weight.device)

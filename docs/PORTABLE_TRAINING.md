@@ -69,16 +69,22 @@ chmod +x scripts/*.sh
 如果 Pd 的绝大多数分位数都接近 1，或 RMSE 相对 `reward.rmse_reference` 小多个数量级，
 应先重新标定物理/场景参数，再训练。
 
-默认使用 CPU。Windows 上使用 GPU：
+训练默认使用 NVIDIA GPU（`cuda`）。Windows：
 
 ```powershell
-.\scripts\run_train.ps1 -Device cuda
+.\scripts\run_train.ps1
 ```
 
 Linux/macOS：
 
 ```bash
-./scripts/run_train.sh --device cuda
+./scripts/run_train.sh
+```
+
+没有可用 CUDA Torch 或 GPU 时，训练会明确报错；此时需显式切换到 CPU：
+
+```powershell
+.\scripts\run_train.ps1 -Device cpu
 ```
 
 训练会逐 episode 输出 JSON 指标。每次启动都会在
@@ -86,14 +92,41 @@ Linux/macOS：
 可用 PowerShell 的 `-OutputRoot` 或 CLI 的 `--output-root` 指定其他运行根目录。
 每个运行目录保存：
 
-- `latest.pt`：Actor、Critic、优化器和完成 episode；
+- `checkpoints/episode_*.pt`：每个保存间隔的完整 checkpoint；
+- `latest.pt`：最后一个 checkpoint；
+- `best.pt`：固定 ID validation 上最优的 checkpoint，正式评估应优先使用它；
 - `metrics.json`：当前训练进程的 episode 指标；
+- `validation.json`：每个 checkpoint 的固定 ID/OOD、确定性策略评估结果；
 - `config.yaml`：本次训练使用的配置快照；
 - `run_metadata.json`：启动时间、设备、随机种子和恢复来源。
 
+## 4. 固定验证、best checkpoint 与多 seed
+
+默认配置会依次训练 `training.seeds` 中的 42、43、44 三个 seed。每个保存点都在
+`training.validation.id_seeds` 和 `ood_seeds` 上用 deterministic 动作评估；OOD 使用
+`ood_environment` 覆盖的目标初始分布。训练数据的随机场景不会进入这两份固定清单。
+
+ID validation 的 `selection_metric` / `selection_mode` 决定 `best.pt`。默认是最大化
+`mean_reward`，其中已包含硬约束和终端惩罚。`validation.json` 还分别记录
+`outside_threat_zone` 违规率与终止率，不能仅凭回报判断安全性。
+
+多 seed 完成后，输出根目录会生成 `multi_seed_summary.json`，汇总各训练 seed 在 ID/OOD
+验证集上的均值与标准差。短调试可显式只跑一个 seed：
+
+```powershell
+.\scripts\run_train.ps1 -Seeds 42 -Episodes 5
+```
+
+```bash
+./scripts/run_train.sh --seeds 42 --episodes 5
+```
+
+在 YAML 中修改 `training.seeds`、validation seed 清单或 OOD 覆盖项后，应作为新的实验配置保存；
+不要在同一实验的中途修改它们。
+
 训练过程为：`env.reset(joint=True)` 生成包含三类物理方向和物理特征的联合状态；JointPPO 自回归产生“3 个方向权重 + 2 个 residual logits”；环境接收三台雷达的联合动作并执行约束裁剪；每个 episode 后进行一次 PPO 更新。
 
-## 4. 断点恢复与迁移 checkpoint
+## 5. 断点恢复与迁移 checkpoint
 
 复制具体运行目录中的 checkpoint，例如
 `runs/jointppo/20260923-223000/latest.pt`，到新电脑后恢复：
@@ -110,20 +143,25 @@ Linux/macOS：
 
 恢复训练时必须使用相同的雷达数量、Actor/Critic 网络尺寸和状态特征维度；最稳妥的做法是连同使用过的 YAML 配置一起保存。可先复制 `configs/default.yaml` 并在副本中修改实验参数。
 
-## 5. 常用配置项
+## 6. 常用配置项
 
 `configs/default.yaml` 中：
 
 - `task` / `environment`：雷达数量、步长、初始 ENU 位置、安全距离与速度；二维 TDOA 至少需要 3 台雷达。
 - `radar`：检测、定位、欺骗物理模型参数。
 - `training.episodes`：总训练 episode。
+- `training.seeds`：完整实验的训练 seed 列表；命令行 `--seeds` 可临时覆盖它。
+- `training.validation`：固定 ID/OOD seed、OOD 场景覆盖项及 best checkpoint 的选择指标。
 - `training.joint_ppo.residual_scale`：物理推荐方向外的残差幅度，默认 0.1。
+- `training.joint_ppo.min_residual_std` / `max_residual_std`：residual latent 标准差的可导范围；不要改回硬截断。
+- `training.joint_ppo.residual_entropy_coef`：residual 的早期探索奖励；它独立于权重的 `entropy_coef`，并退火到 0。
+- `training.joint_ppo.residual_std_target` / `residual_std_penalty`：引导探索强度回落到目标范围。
 - `training.joint_ppo.hidden_dim`、`num_layers`、`num_heads`：Transformer 结构；`hidden_dim` 必须可被 `num_heads` 整除。
 - `training.joint_ppo.save_interval`：保存 checkpoint 的间隔。
 
-## 6. 可复现性与排错
+## 7. 可复现性与排错
 
-配置中的 `training.seed` 固定 Python、NumPy 与 Torch 的随机种子；不同 CPU/GPU、Torch 版本或 GPU 非确定性内核仍可能产生数值差异。发表或对比实验时，记录 Git commit、完整 YAML、Python/Torch 版本、设备信息和 checkpoint。
+每个训练 seed 会固定 Python、NumPy 与 Torch 的随机状态；不同 CPU/GPU、Torch 版本或 GPU 非确定性内核仍可能产生数值差异。发表或对比实验时，记录 Git commit、完整 YAML、Python/Torch 版本、设备信息、`best.pt` 与对应 validation 记录。
 
 常见问题：
 

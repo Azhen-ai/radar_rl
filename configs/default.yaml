@@ -49,7 +49,7 @@ reward:
     localization: 0.3
     spoofing: 0.3
   constraint_penalty: 10.0     # 每一项违反的硬约束惩罚
-  terminal_penalty: 5.0        # 发生硬约束终止时额外施加一次的惩罚
+  terminal_penalty: 25.0       # 发生硬约束终止时额外施加一次的惩罚；应显著大于单步任务效用
 
 # -------------------------
 # 雷达任务模型
@@ -94,18 +94,34 @@ radar:
 training:
   algorithm: joint_ppo
   episodes: 1000   # 训练 episode 数
-  seed: 42         # 随机种子，用于提高实验可复现性
+  seed: 42         # 单 seed 兼容字段；默认实验使用下方多个训练 seed
+  seeds: [42, 43, 44]
+  validation:
+    # 训练中绝不使用这些固定场景；每个 checkpoint 都以 deterministic 动作评估。
+    id_seeds: [10001, 10002, 10003, 10004, 10005]
+    ood_seeds: [20001, 20002, 20003, 20004, 20005]
+    # OOD 仅改变目标初始分布，任务、雷达和安全约束保持一致。
+    ood_environment:
+      target_spawn_center_enu: [0.0, 75000.0, 0.0]
+      target_spawn_radius: 25000.0
+    selection_metric: mean_reward
+    selection_mode: max
   joint_ppo:
     learning_rate: 0.0003
     gamma: 0.99
     gae_lambda: 0.95
     clip_ratio: 0.2
     value_coef: 0.5
-    entropy_coef: 0.01
+    entropy_coef: 0.01             # Dirichlet 任务权重的探索奖励
     entropy_coef_final: 0.0      # 退火结束后不再显式奖励熵
+    residual_entropy_coef: 0.002  # residual 的探索更弱，避免以大机动噪声换熵
+    residual_entropy_coef_final: 0.0
     entropy_anneal_fraction: 0.7 # 前 70% episode 从 entropy_coef 线性退火到最终值
-    # 策略以 tanh(Normal) 产生 [-1, 1] 的 residual；此项限制其潜变量 Normal 的标准差。
-    max_residual_std: 1.0
+    # std 使用可导 sigmoid 区间，不使用会造成梯度锁死的硬 clamp。
+    min_residual_std: 0.05
+    max_residual_std: 0.75
+    residual_std_target: 0.25     # 轻度引导至可探索、但不易饱和的 latent 方差
+    residual_std_penalty: 0.05
     max_grad_norm: 0.5
     target_kl: 0.02
     residual_scale: 0.1

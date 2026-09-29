@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import random
@@ -32,13 +33,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train the physics-guided JointPPO baseline.")
     parser.add_argument("--config", type=Path, default=ROOT / "configs" / "default.yaml")
     parser.add_argument("--episodes", type=int, default=None, help="Override training.episodes.")
-    parser.add_argument("--device", default="cpu", help="Torch device, for example cpu or cuda.")
+    parser.add_argument("--device", default="cuda", help="Torch device, for example cuda or cpu.")
     parser.add_argument(
         "--output-root", "--output-dir", dest="output_root", type=Path,
         default=ROOT / "runs" / "jointppo",
         help="Parent directory; each run is saved in a timestamped child directory.",
     )
     parser.add_argument("--resume", type=Path, default=None, help="Checkpoint created by this script.")
+    parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Training seeds; defaults to training.seeds or training.seed.")
     return parser.parse_args()
 
 
@@ -66,6 +68,7 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         num_layers=int(setting(config, "num_layers", 2)),
         num_heads=int(setting(config, "num_heads", 4)),
         dropout=float(setting(config, "dropout", 0.0)),
+        min_residual_std=float(setting(config, "min_residual_std", 0.05)),
         max_residual_std=setting(config, "max_residual_std", 1.0),
     )
     critic = CentralizedCritic(
@@ -78,6 +81,9 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         clip_ratio=float(setting(config, "clip_ratio", 0.2)),
         value_coef=float(setting(config, "value_coef", 0.5)),
         entropy_coef=float(setting(config, "entropy_coef", 0.01)),
+        residual_entropy_coef=float(setting(config, "residual_entropy_coef", setting(config, "entropy_coef", 0.01))),
+        residual_std_target=setting(config, "residual_std_target", None),
+        residual_std_penalty=float(setting(config, "residual_std_penalty", 0.0)),
         max_grad_norm=float(setting(config, "max_grad_norm", 0.5)),
         target_kl=setting(config, "target_kl", 0.02),
         device=device,
@@ -109,13 +115,93 @@ def create_run_directory(output_root: Path) -> Path:
     return candidate
 
 
-def main() -> None:
-    args = parse_args()
-    config = load_config(args.config)
+def _merge_mapping(base: dict, override: dict) -> dict:
+    result = copy.deepcopy(base)
+    for name, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(name), dict):
+            result[name] = _merge_mapping(result[name], value)
+        else:
+            result[name] = copy.deepcopy(value)
+    return result
+
+
+def _mean_std(values: list[float]) -> dict[str, float]:
+    array = np.asarray(values, dtype=float)
+    return {"mean": float(array.mean()), "std": float(array.std(ddof=0))}
+
+
+def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict:
+    """Evaluate a checkpoint on a fixed seed list without collecting rollouts."""
+    if not seeds:
+        raise ValueError("evaluation seed list must not be empty.")
+    env = RadarEnvironment(config)
+    episodes = []
+    for seed in seeds:
+        state = env.reset(seed=int(seed), joint=True)
+        total_reward = 0.0
+        detections, rmses, spoofing = [], [], []
+        violations: dict[str, int] = {}
+        while True:
+            actions, _ = agent.act_with_details(state, deterministic=True)
+            state, reward, terminated, truncated, info = env.step(actions, joint=True)
+            total_reward += reward
+            metrics = info["metrics"]
+            detections.append(float(metrics["detection_probability"]))
+            rmses.append(float(metrics["localization_rmse"]))
+            spoofing.append(float(metrics["spoofing_probability"]))
+            for name in info["violated_constraints"]:
+                violations[name] = violations.get(name, 0) + 1
+            if terminated or truncated:
+                break
+        episodes.append({
+            "seed": int(seed), "reward": total_reward, "steps": len(detections),
+            "mean_detection_probability": float(np.mean(detections)),
+            "mean_localization_rmse": float(np.mean(rmses)),
+            "mean_spoofing_probability": float(np.mean(spoofing)),
+            "terminated": bool(terminated), "constraint_violations": violations,
+        })
+    aggregate = {
+        "mean_reward": _mean_std([row["reward"] for row in episodes]),
+        "mean_steps": _mean_std([row["steps"] for row in episodes]),
+        "mean_detection_probability": _mean_std([row["mean_detection_probability"] for row in episodes]),
+        "mean_localization_rmse": _mean_std([row["mean_localization_rmse"] for row in episodes]),
+        "mean_spoofing_probability": _mean_std([row["mean_spoofing_probability"] for row in episodes]),
+        "termination_rate": float(np.mean([row["terminated"] for row in episodes])),
+    }
+    names = sorted({name for row in episodes for name in row["constraint_violations"]})
+    aggregate["constraint_violation_rate"] = {
+        name: float(np.mean([name in row["constraint_violations"] for row in episodes])) for name in names
+    }
+    # Preserve the safety metric even when this fixed set happens to have zero violations.
+    aggregate["constraint_violation_rate"].setdefault("outside_threat_zone", 0.0)
+    return {"seeds": [int(seed) for seed in seeds], "episodes": episodes, "aggregate": aggregate}
+
+
+def _selection_value(validation: dict, metric: str) -> float:
+    value = validation["aggregate"].get(metric)
+    if isinstance(value, dict):
+        value = value.get("mean")
+    if not isinstance(value, (int, float)) or not np.isfinite(value):
+        raise ValueError(f"validation.selection_metric={metric!r} is not a finite aggregate metric.")
+    return float(value)
+
+
+def _evaluate_checkpoint(agent: JointPPOAgent, config: dict, validation_config: dict) -> dict:
+    id_seeds = validation_config.get("id_seeds", [])
+    ood_seeds = validation_config.get("ood_seeds", [])
+    if not isinstance(id_seeds, list) or not isinstance(ood_seeds, list):
+        raise ValueError("training.validation id_seeds and ood_seeds must be lists.")
+    ood_override = validation_config.get("ood_environment", {})
+    if not isinstance(ood_override, dict):
+        raise ValueError("training.validation.ood_environment must be a mapping.")
+    ood_config = _merge_mapping(config, {"environment": ood_override})
+    return {"id": evaluate_agent(agent, config, id_seeds), "ood": evaluate_agent(agent, ood_config, ood_seeds)}
+
+
+def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
     episodes = args.episodes if args.episodes is not None else int(config.get("training", {}).get("episodes", 100))
     if episodes <= 0:
         raise ValueError("episodes must be positive.")
-    seed = int(config.get("training", {}).get("seed", 42))
     random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
     if args.device.startswith("cuda") and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is unavailable. Use --device cpu or install a CUDA Torch build.")
@@ -147,12 +233,23 @@ def main() -> None:
     gamma, gae_lambda = float(setting(config, "gamma", 0.99)), float(setting(config, "gae_lambda", 0.95))
     entropy_coef_start = float(setting(config, "entropy_coef", 0.01))
     entropy_coef_final = float(setting(config, "entropy_coef_final", 0.0))
+    residual_entropy_coef_start = float(setting(config, "residual_entropy_coef", entropy_coef_start))
+    residual_entropy_coef_final = float(setting(config, "residual_entropy_coef_final", 0.0))
     entropy_anneal_fraction = float(setting(config, "entropy_anneal_fraction", 0.7))
-    if entropy_coef_start < 0.0 or entropy_coef_final < 0.0:
+    if min(entropy_coef_start, entropy_coef_final, residual_entropy_coef_start, residual_entropy_coef_final) < 0.0:
         raise ValueError("entropy coefficients must be non-negative.")
     if not 0.0 < entropy_anneal_fraction <= 1.0:
         raise ValueError("entropy_anneal_fraction must be in (0, 1].")
     history: list[dict] = []
+    validation_config = config.get("training", {}).get("validation", {})
+    if not isinstance(validation_config, dict):
+        raise ValueError("training.validation must be a mapping.")
+    selection_metric = str(validation_config.get("selection_metric", "mean_reward"))
+    selection_mode = str(validation_config.get("selection_mode", "max"))
+    if selection_mode not in {"max", "min"}:
+        raise ValueError("training.validation.selection_mode must be 'max' or 'min'.")
+    best_value = -np.inf if selection_mode == "max" else np.inf
+    validation_history: list[dict] = []
     for episode in range(start_episode, episodes):
         state = env.reset(seed=seed + episode, joint=True)
         buffer = JointRolloutBuffer(gamma=gamma, gae_lambda=gae_lambda)
@@ -194,7 +291,10 @@ def main() -> None:
         buffer.compute_returns_and_advantages()
         progress = episode / max(episodes - 1, 1)
         anneal_progress = min(progress / entropy_anneal_fraction, 1.0)
-        agent.policy.set_entropy_coef(entropy_coef_start + anneal_progress * (entropy_coef_final - entropy_coef_start))
+        agent.policy.set_entropy_coefficients(
+            entropy_coef_start + anneal_progress * (entropy_coef_final - entropy_coef_start),
+            residual_entropy_coef_start + anneal_progress * (residual_entropy_coef_final - residual_entropy_coef_start),
+        )
         update_metrics = agent.update(
             buffer,
             epochs=int(setting(config, "update_epochs", 4)),
@@ -228,8 +328,46 @@ def main() -> None:
         history.append(row)
         print(json.dumps(row, ensure_ascii=False))
         if (episode + 1) % save_interval == 0 or episode + 1 == episodes:
+            checkpoint_path = run_dir / "checkpoints" / f"episode_{episode + 1:06d}.pt"
+            checkpoint(checkpoint_path, agent, episode, config)
             checkpoint(run_dir / "latest.pt", agent, episode, config)
             (run_dir / "metrics.json").write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+            validation = _evaluate_checkpoint(agent, config, validation_config)
+            selected_value = _selection_value(validation["id"], selection_metric)
+            validation_row = {"episode": episode, "checkpoint": checkpoint_path.name, "selection_metric": selection_metric, "selection_value": selected_value, **validation}
+            validation_history.append(validation_row)
+            is_better = selected_value > best_value if selection_mode == "max" else selected_value < best_value
+            if is_better:
+                best_value = selected_value
+                checkpoint(run_dir / "best.pt", agent, episode, config)
+                validation_row["is_best"] = True
+            else:
+                validation_row["is_best"] = False
+            (run_dir / "validation.json").write_text(json.dumps(validation_history, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"seed": seed, "run_dir": str(run_dir), "best_selection_value": float(best_value), "final_validation": validation_history[-1]}
+
+
+def main() -> None:
+    args = parse_args()
+    config = load_config(args.config)
+    training_config = config.get("training", {})
+    configured_seeds = training_config.get("seeds", [training_config.get("seed", 42)])
+    seeds = args.seeds if args.seeds is not None else configured_seeds
+    if not isinstance(seeds, list) or not seeds:
+        raise ValueError("training.seeds must be a non-empty list of integers.")
+    if args.resume is not None and len(seeds) != 1:
+        raise ValueError("--resume requires exactly one training seed.")
+    summaries = [run_training(args, config, int(seed)) for seed in seeds]
+    if len(summaries) > 1:
+        metrics = ("mean_reward", "mean_detection_probability", "mean_localization_rmse", "mean_spoofing_probability", "termination_rate")
+        report = {"training_seeds": [row["seed"] for row in summaries], "runs": summaries, "final_validation": {}}
+        for split in ("id", "ood"):
+            report["final_validation"][split] = {
+                metric: _mean_std([row["final_validation"][split]["aggregate"][metric]["mean"] if isinstance(row["final_validation"][split]["aggregate"][metric], dict) else row["final_validation"][split]["aggregate"][metric] for row in summaries])
+                for metric in metrics
+            }
+        args.output_root.mkdir(parents=True, exist_ok=True)
+        (args.output_root / "multi_seed_summary.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
