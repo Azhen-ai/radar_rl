@@ -1,7 +1,0 @@
-{
-  "started_at": "2026-09-24T15:36:41.152526+08:00",
-  "device": "cuda",
-  "seed": 42,
-  "config_path": "E:\\download(achen)\\radar_rl\\configs\\default.yaml",
-  "resume_checkpoint": null
-}
