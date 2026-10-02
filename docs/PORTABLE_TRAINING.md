@@ -156,6 +156,7 @@ ID validation 的 `selection_metric` / `selection_mode` 决定 `best.pt`。默�
 - `training.joint_ppo.min_residual_std` / `max_residual_std`：residual latent 标准差的可导范围；不要改回硬截断。
 - `training.joint_ppo.residual_entropy_coef`：residual 的早期探索奖励；它独立于权重的 `entropy_coef`，并退火到 0。
 - `training.joint_ppo.residual_std_target` / `residual_std_penalty`：引导探索强度回落到目标范围。
+- `training.joint_ppo.safety`：Safety Critic、逐样本风险 hinge、最小干预 threat-zone filter 与未来风险标签的配置。过滤器始终保留为硬保护；发生干预的 transition 不参与任何 PPO 策略项（ratio、熵、residual 方差正则与 KL），只参与 Value、Safety Critic、风险 hinge 和 intervention loss。策略额外输出一个步长 fraction，因此 filter 的缩短步长可被 intervention loss 精确监督；该动作维度变更使旧 checkpoint 不兼容。
 - `training.joint_ppo.hidden_dim`、`num_layers`、`num_heads`：Transformer 结构；`hidden_dim` 必须可被 `num_heads` 整除。
 - `training.joint_ppo.save_interval`：保存 checkpoint 的间隔。
 

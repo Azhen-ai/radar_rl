@@ -1,8 +1,10 @@
 import numpy as np
+import pytest
 
 from radar_rl.agents import JointPPOAgent, RandomAgent
 from radar_rl.geometry import enu_to_lla, lla_to_enu
 from radar_rl.dataclasss import JointRadarState, RadarObservation
+from radar_rl.safety import ThreatZoneSafetyFilter
 
 
 def test_lla_enu_round_trip():
@@ -28,7 +30,7 @@ class _StubJointPPO:
         assert observations.shape == (2, 3)  # local observation + one physical feature
         assert physical_directions.shape == (2, 6)
         assert deterministic
-        return np.array([[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0, 0.0]]), np.array([-0.2, -0.3]), 1.25
+        return np.array([[1.0, 0.0, 0.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.0, 0.0, 1.0]]), np.array([-0.2, -0.3]), 1.25
 
     def update(self, batch, **kwargs):
         self.updated_with = (batch, kwargs)
@@ -61,3 +63,36 @@ def test_joint_ppo_agent_generates_fixed_altitude_joint_destinations_and_delegat
     assert np.allclose(agent.last_policy_step.residual, 0.0)
     assert agent.update("batch", epochs=2) == {"actor_loss": 0.5}
     assert policy.updated_with == ("batch", {"epochs": 2})
+
+
+class _ThreatSeekingPolicy:
+    def act(self, observations, physical_directions, global_state, *, deterministic):
+        # Full-length motion from +10 m towards the target at the origin.
+        return np.array([[1.0, 0.0, 0.0, 0.0, 0.0, 1.0]]), np.array([0.0]), 0.0
+
+    def update(self, batch, **kwargs):
+        return {}
+
+
+def test_safety_filter_supervises_the_executed_shortened_step_fraction():
+    reference = np.array([116.4, 39.9, 0.0])
+    state = JointRadarState(
+        detector_positions=enu_to_lla(np.array([[10.0, 0.0, 0.0]]), reference),
+        reference_lla=reference,
+        observations=np.array([[0.0, 0.0]]),
+        physical_directions=np.array([[[-1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]]),
+        physical_features=np.array([[0.0]]),
+        action_distances_m=np.array([20.0]),
+        global_state=np.array([0.0]),
+        target_position_enu=np.zeros(3),
+        threat_radius_m=5.0,
+    )
+    agent = JointPPOAgent(_ThreatSeekingPolicy(), safety_filter=ThreatZoneSafetyFilter(margin_m=1.0))
+
+    actions, step = agent.act_with_details(state, deterministic=True)
+
+    assert step.intervention
+    assert np.allclose(actions[0].local_destination, [6.0, 0.0, 0.0])
+    # 4 m of an originally requested 20 m step => fraction 0.2 => logit -0.6.
+    assert step.actions[0, 5] == 1.0
+    assert step.safe_actions[0, 5] == pytest.approx(-0.6)

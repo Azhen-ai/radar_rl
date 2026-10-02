@@ -153,7 +153,9 @@ def test_joint_reset_builds_physics_guided_state_and_reports_spoofing():
     metrics = environment.evaluate_configuration()
 
     assert state.physical_directions.shape == (3, 3, 2)
-    assert state.physical_features.shape == (3, 5)
+    assert state.physical_features.shape == (3, 7)
+    assert state.threat_margins_m.shape == (3,)
+    assert state.threat_margin_rates_mps.shape == (3,)
     assert state.observations.shape == (3, 5)
     assert state.action_distances_m.shape == (3,)
     assert 0.0 <= metrics["spoofing_probability"] <= 1.0

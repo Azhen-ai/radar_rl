@@ -122,6 +122,15 @@ training:
     max_residual_std: 0.75
     residual_std_target: 0.25     # 轻度引导至可探索、但不易饱和的 latent 方差
     residual_std_penalty: 0.05
+    safety:
+      # 新安全语义：过滤器始终执行；raw action 只在未干预样本上参与 PPO ratio loss。
+      enabled: true
+      filter_margin_m: 1.0        # 物理禁入半径外的数值安全裕度，不改变 5 km 任务定义
+      risk_horizon_steps: 5       # c_t：未来 H 步内是否需要安全过滤
+      risk_threshold: 0.10        # Qc 低于阈值时不继续鼓励远离边界
+      loss_coef: 0.50             # hinge safety loss 系数
+      intervention_loss_coef: 0.25
+      critic_hidden_dim: 128
     max_grad_norm: 0.5
     target_kl: 0.02
     residual_scale: 0.1

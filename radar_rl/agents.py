@@ -7,6 +7,7 @@ import numpy as np
 
 from .geometry import enu_to_lla, lla_to_enu
 from .dataclasss import JointRadarState, RadarAction, RadarObservation
+from .safety import ThreatZoneSafetyFilter
 
 
 class BaseAgent(ABC):
@@ -81,6 +82,9 @@ class JointPolicyStep:
     value: float
     residual_std: Optional[np.ndarray] = None
     dirichlet_concentration: Optional[np.ndarray] = None
+    safe_actions: Optional[np.ndarray] = None
+    intervention: bool = False
+    correction_m: float = 0.0
 
 
 class JointRLAgent(ABC):
@@ -109,16 +113,18 @@ class JointPPOAgent(JointRLAgent):
     速度、威胁区和间距约束的最终裁决者；本类仅根据状态给出的期望步长
     沿融合后的物理方向生成目的地。策略动作的前 3 维为物理权重，后 2
     维是已被策略 ``tanh`` 限制在 ``[-1, 1]``、再乘以
-    ``residual_scale`` 的二维 residual。
+    ``residual_scale`` 的二维 residual，最后一维为 ``[-1, 1]`` 的步长
+    fraction logit（映射到 ``[0, 1]``）。
     """
 
-    def __init__(self, policy: Any, *, residual_scale: float = 0.1) -> None:
+    def __init__(self, policy: Any, *, residual_scale: float = 0.1, safety_filter: ThreatZoneSafetyFilter | None = None) -> None:
         if not callable(getattr(policy, "act", None)) or not callable(getattr(policy, "update", None)):
             raise TypeError("policy must provide callable act() and update() methods.")
         if not np.isfinite(residual_scale) or not 0.0 <= residual_scale <= 1.0:
             raise ValueError("residual_scale must be a finite value in [0, 1].")
         self.policy = policy
         self.residual_scale = float(residual_scale)
+        self.safety_filter = safety_filter
         self.last_policy_step: Optional[JointPolicyStep] = None
 
     def act(self, state: JointRadarState, *, deterministic: bool = False) -> list[RadarAction]:
@@ -144,12 +150,13 @@ class JointPPOAgent(JointRLAgent):
         log_probs = _as_numpy(log_probs, "log_probs")
         value = _scalar(value, "value")
         count = len(state.detector_positions)
-        if policy_actions.shape != (count, 5) or not np.all(np.isfinite(policy_actions)):
-            raise ValueError("policy actions must have finite shape (num_agents, 5).")
+        if policy_actions.shape != (count, 6) or not np.all(np.isfinite(policy_actions)):
+            raise ValueError("policy actions must have finite shape (num_agents, 6).")
         if log_probs.shape != (count,) or not np.all(np.isfinite(log_probs)):
             raise ValueError("policy log_probs must have finite shape (num_agents,).")
 
-        weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:]
+        weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:5]
+        movement_fraction = np.clip((policy_actions[:, 5] + 1.0) / 2.0, 0.0, 1.0)
         residual = self.residual_scale * residual_logits
         residual_std = None
         dirichlet_concentration = None
@@ -165,14 +172,36 @@ class JointPPOAgent(JointRLAgent):
                 dirichlet_concentration = _as_numpy(diagnostic_values["dirichlet_concentration"], "dirichlet_concentration")
                 if dirichlet_concentration.shape != (count, 3) or not np.all(np.isfinite(dirichlet_concentration)):
                     raise ValueError("policy dirichlet_concentration must have finite shape (num_agents, 3).")
-        direction = np.sum(weights[:, :, None] * state.physical_directions, axis=1) + residual
+        base_direction = np.sum(weights[:, :, None] * state.physical_directions, axis=1)
+        direction = base_direction + residual
         norm = np.linalg.norm(direction, axis=1, keepdims=True)
         direction = np.divide(direction, norm, out=np.zeros_like(direction), where=norm > 1e-12)
         current_enu = lla_to_enu(state.detector_positions, state.reference_lla)
-        local_destination = current_enu.copy()
-        local_destination[:, :2] += direction * state.action_distances_m[:, None]
+        raw_destination = current_enu.copy()
+        raw_destination[:, :2] += direction * (state.action_distances_m * movement_fraction)[:, None]
         # The first JointPPO version plans only East/North; preserve altitude.
-        local_destination[:, 2] = current_enu[:, 2]
+        raw_destination[:, 2] = current_enu[:, 2]
+        local_destination = raw_destination
+        safe_actions = policy_actions.copy()
+        intervention = False
+        correction_m = 0.0
+        if self.safety_filter is not None:
+            if state.target_position_enu is None or state.threat_radius_m is None:
+                raise ValueError("safety filtering requires target_position_enu and threat_radius_m in JointRadarState.")
+            filtered = self.safety_filter.filter(
+                current_enu, raw_destination, state.target_position_enu, state.threat_radius_m
+            )
+            local_destination = filtered.destinations_enu
+            intervention = bool(np.any(filtered.interventions))
+            correction_m = float(np.linalg.norm(filtered.correction_m))
+            if intervention:
+                # The projection stays on the requested segment, so its
+                # direction is already represented by the raw weights and
+                # residual.  Only its travel fraction changes, exactly
+                # matching the physical action executed by the environment.
+                safe_distance = np.linalg.norm(local_destination[:, :2] - current_enu[:, :2], axis=1)
+                safe_fraction = np.clip(safe_distance / np.maximum(state.action_distances_m, 1e-12), 0.0, 1.0)
+                safe_actions[:, 5] = np.clip(2.0 * safe_fraction - 1.0, -1.0 + 1e-6, 1.0 - 1e-6)
         destinations = enu_to_lla(local_destination, state.reference_lla)
         actions = [
             RadarAction(destination=destination, reference_lla=state.reference_lla, local_destination=local)
@@ -182,6 +211,7 @@ class JointPPOAgent(JointRLAgent):
             weights=weights, residual_logits=residual_logits, residual=residual,
             actions=policy_actions, log_probs=log_probs, value=value, residual_std=residual_std,
             dirichlet_concentration=dirichlet_concentration,
+            safe_actions=safe_actions, intervention=intervention, correction_m=correction_m,
         )
         self.last_policy_step = policy_step
         return actions, policy_step

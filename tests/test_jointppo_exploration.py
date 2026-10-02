@@ -24,7 +24,7 @@ def test_bounded_residual_std_keeps_a_gradient_near_its_upper_limit():
         actor.residual_log_std_output.bias.fill_(12.0)
 
     _, residual_distribution = actor(
-        torch.zeros(1, 2, 4), torch.zeros(1, 2, 6), torch.zeros(1, 2, 5)
+        torch.zeros(1, 2, 4), torch.zeros(1, 2, 6), torch.zeros(1, 2, 6)
     )
     residual_distribution.scale.sum().backward()
 

@@ -48,6 +48,7 @@ class RadarEnvironment:
         self.state = None
         self.reference_lla: Optional[np.ndarray] = None
         self.initial_detector_positions_enu: Optional[np.ndarray] = None
+        self._previous_threat_margins_m: Optional[np.ndarray] = None
         self.rng = np.random.default_rng()
 
     def reset(self, *, seed: Optional[int] = None, joint: bool = False):
@@ -99,6 +100,9 @@ class RadarEnvironment:
             target_positions=np.asarray(target_position_lla, dtype=float)[None, :],
             step_index=0,
         )
+        self._previous_threat_margins_m = self._threat_margins_m(
+            self.initial_detector_positions_enu, target_enu
+        )
         return self.joint_state() if joint else self._observations()
 
     def step(self, action, *, joint: bool = False):
@@ -142,6 +146,10 @@ class RadarEnvironment:
         planned_positions_enu = current_positions_enu + displacement * scale[:, None]
         # The first version plans only in the EN plane; radar altitude is fixed.
         planned_positions_enu[:, 2] = current_positions_enu[:, 2]
+        self._previous_threat_margins_m = self._threat_margins_m(
+            current_positions_enu,
+            lla_to_enu(self.state.target_positions[0], self.reference_lla),
+        )
 
         self.state = RadarState(
             detector_positions=enu_to_lla(planned_positions_enu, self.reference_lla),
@@ -174,6 +182,8 @@ class RadarEnvironment:
             raise RuntimeError("reset() must be called before evaluating a configuration.")
         detector_positions_enu = lla_to_enu(self.state.detector_positions, self.reference_lla)
         target_position_enu = lla_to_enu(self.state.target_positions[0], self.reference_lla)
+        threat_margins_m = self._threat_margins_m(detector_positions_enu, target_position_enu)
+        previous_margins = threat_margins_m if self._previous_threat_margins_m is None else self._previous_threat_margins_m
         dt = float(self._task_option("dt", 1.0))
         constraint_input = ConstraintEvaluationInput(
             initial_detector_positions=self.initial_detector_positions_enu,
@@ -235,6 +245,8 @@ class RadarEnvironment:
         metrics = self.evaluate_configuration()
         detector_positions_enu = lla_to_enu(self.state.detector_positions, self.reference_lla)
         target_position_enu = lla_to_enu(self.state.target_positions[0], self.reference_lla)
+        threat_margins_m = self._threat_margins_m(detector_positions_enu, target_position_enu)
+        previous_margins = threat_margins_m if self._previous_threat_margins_m is None else self._previous_threat_margins_m
         rmse = float(metrics["localization_rmse"])
         rmse_score = 0.0 if np.isposinf(rmse) else 1.0 / (1.0 + rmse / self._rmse_reference())
         detection_probabilities = np.asarray(metrics["detection_probabilities"], dtype=float)
@@ -244,6 +256,8 @@ class RadarEnvironment:
             np.full(len(detector_positions_enu), metrics["detection_probability"]),
             np.full(len(detector_positions_enu), rmse_score),
             np.full(len(detector_positions_enu), metrics["spoofing_probability"]),
+            threat_margins_m / max(float(self._environment_config().get("threat_radius", 5_000.0)), 1.0),
+            (threat_margins_m - previous_margins) / np.maximum(self._detector_speeds(len(detector_positions_enu)) * float(self._task_option("dt", 1.0)), 1e-6),
         ))
         observations = np.column_stack((
             detector_positions_enu[:, :2],
@@ -253,6 +267,8 @@ class RadarEnvironment:
         global_state = np.concatenate((
             detector_positions_enu[:, :2].ravel(), target_position_enu[:2],
             np.array([metrics["detection_probability"], rmse_score, metrics["spoofing_probability"]]),
+            threat_margins_m / max(float(self._environment_config().get("threat_radius", 5_000.0)), 1.0),
+            (threat_margins_m - previous_margins) / np.maximum(self._detector_speeds(len(detector_positions_enu)) * float(self._task_option("dt", 1.0)), 1e-6),
         ))
         dt = float(self._task_option("dt", 1.0))
         return JointRadarState(
@@ -264,7 +280,15 @@ class RadarEnvironment:
             action_distances_m=self._detector_speeds(len(detector_positions_enu)) * dt,
             global_state=global_state,
             step_index=self.state.step_index,
+            target_position_enu=target_position_enu,
+            threat_radius_m=float(self._environment_config().get("threat_radius", 5_000.0)),
+            threat_margins_m=threat_margins_m,
+            threat_margin_rates_mps=(threat_margins_m - previous_margins) / float(self._task_option("dt", 1.0)),
         )
+
+    def _threat_margins_m(self, detector_positions_enu: np.ndarray, target_position_enu: np.ndarray) -> np.ndarray:
+        radius = float(self._environment_config().get("threat_radius", 5_000.0))
+        return np.linalg.norm(detector_positions_enu - target_position_enu, axis=1) - radius
 
     def _actions_in_detector_order(self, action: Any) -> list[RadarAction]:
         if isinstance(action, RadarAction):

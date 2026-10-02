@@ -25,8 +25,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from radar_rl.agents import JointPPOAgent
-from radar_rl.algorithms.JointPPO import CentralizedCritic, JointPPO, JointRolloutBuffer, JointTransformerActor
+from radar_rl.algorithms.JointPPO import CentralizedCritic, JointPPO, JointRolloutBuffer, JointTransformerActor, SafetyCritic
 from radar_rl.environment import RadarEnvironment
+from radar_rl.safety import ThreatZoneSafetyFilter
 
 
 def parse_args() -> argparse.Namespace:
@@ -58,6 +59,11 @@ def setting(config: dict, name: str, default):
     return joint_ppo.get(name, default) if isinstance(joint_ppo, dict) else default
 
 
+def safety_setting(config: dict, name: str, default):
+    safety = setting(config, "safety", {})
+    return safety.get(name, default) if isinstance(safety, dict) else default
+
+
 def build_agent(config: dict, state, device: str) -> JointPPOAgent:
     count = len(state.detector_positions)
     observation_dim = state.policy_observations.shape[1]
@@ -75,6 +81,13 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         observation_dim, 6, count, global_state_dim=len(state.global_state),
         hidden_dim=int(setting(config, "critic_hidden_dim", 256)),
     )
+    safety_enabled = bool(safety_setting(config, "enabled", False))
+    safety_critic = None
+    if safety_enabled:
+        safety_critic = SafetyCritic(
+            observation_dim, 6, actor.action_dim, count, global_state_dim=len(state.global_state),
+            hidden_dim=int(safety_setting(config, "critic_hidden_dim", 128)),
+        )
     policy = JointPPO(
         actor, critic,
         learning_rate=float(setting(config, "learning_rate", 3e-4)),
@@ -84,11 +97,18 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         residual_entropy_coef=float(setting(config, "residual_entropy_coef", setting(config, "entropy_coef", 0.01))),
         residual_std_target=setting(config, "residual_std_target", None),
         residual_std_penalty=float(setting(config, "residual_std_penalty", 0.0)),
+        safety_critic=safety_critic,
+        safety_threshold=float(safety_setting(config, "risk_threshold", 0.1)),
+        safety_loss_coef=float(safety_setting(config, "loss_coef", 0.0)),
+        intervention_loss_coef=float(safety_setting(config, "intervention_loss_coef", 0.0)),
         max_grad_norm=float(setting(config, "max_grad_norm", 0.5)),
         target_kl=setting(config, "target_kl", 0.02),
         device=device,
     )
-    return JointPPOAgent(policy, residual_scale=float(setting(config, "residual_scale", 0.1)))
+    safety_filter = None
+    if safety_enabled:
+        safety_filter = ThreatZoneSafetyFilter(margin_m=float(safety_setting(config, "filter_margin_m", 1.0)))
+    return JointPPOAgent(policy, residual_scale=float(setting(config, "residual_scale", 0.1)), safety_filter=safety_filter)
 
 
 def checkpoint(path: Path, agent: JointPPOAgent, episode: int, config: dict) -> None:
@@ -100,6 +120,7 @@ def checkpoint(path: Path, agent: JointPPOAgent, episode: int, config: dict) -> 
         "critic": agent.policy.critic.state_dict(),
         "optimizer": agent.policy.optimizer.state_dict(),
         "residual_scale": agent.residual_scale,
+        "safety_critic": None if agent.policy.safety_critic is None else agent.policy.safety_critic.state_dict(),
     }, path)
 
 
@@ -141,6 +162,7 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
         total_reward = 0.0
         detections, rmses, spoofing = [], [], []
         violations: dict[str, int] = {}
+        violation_steps: dict[str, int] = {}
         while True:
             actions, _ = agent.act_with_details(state, deterministic=True)
             state, reward, terminated, truncated, info = env.step(actions, joint=True)
@@ -151,6 +173,7 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
             spoofing.append(float(metrics["spoofing_probability"]))
             for name in info["violated_constraints"]:
                 violations[name] = violations.get(name, 0) + 1
+                violation_steps[name] = violation_steps.get(name, 0) + 1
             if terminated or truncated:
                 break
         episodes.append({
@@ -159,6 +182,7 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
             "mean_localization_rmse": float(np.mean(rmses)),
             "mean_spoofing_probability": float(np.mean(spoofing)),
             "terminated": bool(terminated), "constraint_violations": violations,
+            "constraint_violation_steps": violation_steps,
         })
     aggregate = {
         "mean_reward": _mean_std([row["reward"] for row in episodes]),
@@ -172,8 +196,13 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
     aggregate["constraint_violation_rate"] = {
         name: float(np.mean([name in row["constraint_violations"] for row in episodes])) for name in names
     }
+    aggregate["constraint_violation_step_rate"] = {
+        name: float(sum(row["constraint_violation_steps"].get(name, 0) for row in episodes) / max(sum(row["steps"] for row in episodes), 1))
+        for name in names
+    }
     # Preserve the safety metric even when this fixed set happens to have zero violations.
     aggregate["constraint_violation_rate"].setdefault("outside_threat_zone", 0.0)
+    aggregate["constraint_violation_step_rate"].setdefault("outside_threat_zone", 0.0)
     return {"seeds": [int(seed) for seed in seeds], "episodes": episodes, "aggregate": aggregate}
 
 
@@ -214,6 +243,10 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
         saved = torch.load(args.resume, map_location=args.device)
         agent.policy.actor.load_state_dict(saved["actor"])
         agent.policy.critic.load_state_dict(saved["critic"])
+        if agent.policy.safety_critic is not None:
+            if saved.get("safety_critic") is None:
+                raise ValueError("cannot resume a pre-safety checkpoint while safety.enabled is true.")
+            agent.policy.safety_critic.load_state_dict(saved["safety_critic"])
         agent.policy.optimizer.load_state_dict(saved["optimizer"])
         start_episode = int(saved["episode"]) + 1
 
@@ -256,6 +289,7 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
         total_reward = 0.0
         detection_values, rmse_values, spoofing_values = [], [], []
         residual_std_values, residual_saturation_values, residual_abs_values, concentration_values = [], [], [], []
+        intervention_values, correction_values, violation_values, threat_violation_values = [], [], [], []
         clipped_steps = 0
         final_info = None
         while True:
@@ -271,6 +305,9 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
                 policy_step.value,
                 done,
                 global_state=state.global_state,
+                safe_action=policy_step.safe_actions,
+                intervention=policy_step.intervention,
+                correction_m=policy_step.correction_m,
             )
             total_reward += reward
             metrics = info["metrics"]
@@ -284,11 +321,16 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             if policy_step.dirichlet_concentration is not None:
                 concentration_values.extend(policy_step.dirichlet_concentration.ravel())
             clipped_steps += int(info["action_clipped"])
+            intervention_values.append(float(policy_step.intervention))
+            correction_values.append(float(policy_step.correction_m))
+            violation_values.append(float(info["constraint_violations"] > 0))
+            threat_violation_values.append(float("outside_threat_zone" in info["violated_constraints"]))
             final_info = info
             state = next_state
             if done:
                 break
         buffer.compute_returns_and_advantages()
+        buffer.compute_safety_labels(horizon=int(safety_setting(config, "risk_horizon_steps", 1)))
         progress = episode / max(episodes - 1, 1)
         anneal_progress = min(progress / entropy_anneal_fraction, 1.0)
         agent.policy.set_entropy_coefficients(
@@ -311,6 +353,11 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             "mean_spoofing_probability": float(np.mean(spoofing_values)),
             "final_spoofing_probability": spoofing_values[-1],
             "action_clipped_rate": clipped_steps / len(buffer),
+            "violation_rate": float(np.mean(violation_values)),
+            "outside_threat_zone_rate": float(np.mean(threat_violation_values)),
+            "intervention_rate": float(np.mean(intervention_values)),
+            "mean_correction_m": float(np.mean(correction_values)),
+            "mean_correction_m_when_intervened": float(np.mean([value for value, active in zip(correction_values, intervention_values) if active])) if any(intervention_values) else 0.0,
             "mean_residual_std": None if not residual_std_values else float(np.mean(residual_std_values)),
             "p95_residual_std": None if not residual_std_values else float(np.percentile(residual_std_values, 95)),
             "max_residual_std": None if not residual_std_values else float(np.max(residual_std_values)),

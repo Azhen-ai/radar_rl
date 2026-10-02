@@ -87,6 +87,7 @@ class JointTransformerActor(nn.Module):
         physical_direction_dim: int = 6,
         weight_dim: int = 3,
         residual_dim: int = 2,
+        movement_dim: int = 1,
         hidden_dim: int = 128,
         num_layers: int = 2,
         num_heads: int = 4,
@@ -96,7 +97,7 @@ class JointTransformerActor(nn.Module):
         max_residual_std: float | None = None,
     ) -> None:
         super().__init__()
-        if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, hidden_dim, num_layers, num_heads) <= 0:
+        if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, movement_dim, hidden_dim, num_layers, num_heads) <= 0:
             raise ValueError("network dimensions must be positive.")
         if hidden_dim % num_heads:
             raise ValueError("hidden_dim must be divisible by num_heads.")
@@ -104,8 +105,11 @@ class JointTransformerActor(nn.Module):
         if weight_dim != 3:
             raise ValueError("weight_dim must be 3 for [w_det, w_loc, w_spoof].")
         self.physical_direction_dim = physical_direction_dim
-        self.weight_dim, self.residual_dim = weight_dim, residual_dim
-        self.action_dim = weight_dim + residual_dim
+        self.weight_dim, self.residual_dim, self.movement_dim = weight_dim, residual_dim, movement_dim
+        # The final bounded component is a movement-fraction logit.  Mapping
+        # it from [-1, 1] to [0, 1] lets the policy reproduce a filter's
+        # shortest safe destination rather than only its heading.
+        self.action_dim = weight_dim + residual_dim + movement_dim
         if not math.isfinite(min_residual_std) or min_residual_std <= 0.0:
             raise ValueError("min_residual_std must be a positive finite number.")
         if max_residual_std is not None and (not math.isfinite(max_residual_std) or max_residual_std <= min_residual_std):
@@ -124,8 +128,8 @@ class JointTransformerActor(nn.Module):
         self.transformer = nn.TransformerEncoder(block, num_layers=num_layers)
         self.output_norm = nn.LayerNorm(hidden_dim)
         self.weight_output = nn.Linear(hidden_dim, weight_dim)
-        self.residual_mean_output = nn.Linear(hidden_dim, residual_dim)
-        self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim)
+        self.residual_mean_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
+        self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
 
     def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
         """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
@@ -178,6 +182,17 @@ class JointTransformerActor(nn.Module):
             )
         result_log_probs = torch.stack(log_probs, dim=1)
         return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
+
+    def mean_actions(self, observations: Tensor, physical_directions: Tensor) -> Tensor:
+        """Return differentiable autoregressive mean actions for safety loss."""
+        observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
+        generated = torch.zeros_like(actions)
+        for agent_index in range(self.num_agents):
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated)
+            generated[:, agent_index] = torch.cat((
+                weight_distribution.mean[:, agent_index], residual_distribution.mean[:, agent_index]
+            ), dim=-1)
+        return generated.squeeze(0) if squeezed else generated
 
     def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Teacher-force saved actions and return per-agent log-probs/entropy."""
@@ -238,3 +253,37 @@ class CentralizedCritic(nn.Module):
                 raise ValueError("global_state has an incompatible shape.")
             parts.append(global_state)
         return self.network(torch.cat(parts, dim=1)).squeeze(-1)
+
+
+class SafetyCritic(nn.Module):
+    """Estimate the probability that a raw joint action needs safety filtering."""
+
+    def __init__(self, observation_dim: int, physical_direction_dim: int, action_dim: int, num_agents: int, global_state_dim: int = 0, hidden_dim: int = 128) -> None:
+        super().__init__()
+        self.observation_dim, self.physical_direction_dim = observation_dim, physical_direction_dim
+        self.action_dim, self.num_agents, self.global_state_dim = action_dim, num_agents, global_state_dim
+        input_dim = num_agents * (observation_dim + physical_direction_dim + action_dim) + global_state_dim
+        self.network = nn.Sequential(nn.Linear(input_dim, hidden_dim), nn.Tanh(), nn.Linear(hidden_dim, hidden_dim), nn.Tanh(), nn.Linear(hidden_dim, 1))
+
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor, global_state: Tensor | None = None) -> Tensor:
+        observations = torch.as_tensor(observations, dtype=torch.float32, device=self.network[0].weight.device)
+        physical_directions = torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device)
+        actions = torch.as_tensor(actions, dtype=torch.float32, device=observations.device)
+        squeezed = observations.ndim == 2
+        if squeezed:
+            observations, physical_directions, actions = observations.unsqueeze(0), physical_directions.unsqueeze(0), actions.unsqueeze(0)
+        expected = (observations.shape[0], self.num_agents)
+        if observations.shape[1:] != (self.num_agents, self.observation_dim) or physical_directions.shape != (*expected, self.physical_direction_dim) or actions.shape != (*expected, self.action_dim):
+            raise ValueError("safety critic inputs have incompatible shapes.")
+        parts = [observations.flatten(1), physical_directions.flatten(1), actions.flatten(1)]
+        if self.global_state_dim:
+            if global_state is None:
+                raise ValueError("global_state is required by this safety critic.")
+            global_state = torch.as_tensor(global_state, dtype=torch.float32, device=observations.device)
+            if global_state.ndim == 1:
+                global_state = global_state.unsqueeze(0)
+            if global_state.shape != (observations.shape[0], self.global_state_dim):
+                raise ValueError("global_state has an incompatible shape.")
+            parts.append(global_state)
+        result = torch.sigmoid(self.network(torch.cat(parts, dim=1)).squeeze(-1))
+        return result.squeeze(0) if squeezed else result

@@ -127,6 +127,10 @@ class JointRadarState:
     action_distances_m: float | np.ndarray
     global_state: Optional[np.ndarray] = None
     step_index: int = 0
+    target_position_enu: Optional[np.ndarray] = None
+    threat_radius_m: Optional[float] = None
+    threat_margins_m: Optional[np.ndarray] = None
+    threat_margin_rates_mps: Optional[np.ndarray] = None
 
     def __post_init__(self) -> None:
         self.detector_positions = _as_position_matrix(self.detector_positions, "detector_positions")
@@ -153,6 +157,22 @@ class JointRadarState:
         if distances.shape != (agent_count,) or not np.all(np.isfinite(distances)) or np.any(distances < 0.0):
             raise ValueError("action_distances_m must be a non-negative finite scalar or one value per agent.")
         self.action_distances_m = distances
+
+        if self.target_position_enu is not None:
+            self.target_position_enu = np.asarray(self.target_position_enu, dtype=float)
+            if self.target_position_enu.shape != (3,) or not np.all(np.isfinite(self.target_position_enu)):
+                raise ValueError("target_position_enu must be a finite position with shape (3,).")
+        if self.threat_radius_m is not None:
+            self.threat_radius_m = float(self.threat_radius_m)
+            if not np.isfinite(self.threat_radius_m) or self.threat_radius_m < 0.0:
+                raise ValueError("threat_radius_m must be non-negative and finite.")
+        for name in ("threat_margins_m", "threat_margin_rates_mps"):
+            value = getattr(self, name)
+            if value is not None:
+                value = np.asarray(value, dtype=float)
+                if value.shape != (agent_count,) or not np.all(np.isfinite(value)):
+                    raise ValueError(f"{name} must be a finite vector with one entry per agent.")
+                setattr(self, name, value)
 
         if self.global_state is not None:
             self.global_state = np.asarray(self.global_state, dtype=float)
