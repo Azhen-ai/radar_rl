@@ -166,8 +166,12 @@ class JointPPOAgent(JointRLAgent):
             if not isinstance(diagnostic_values, dict) or "residual_std" not in diagnostic_values:
                 raise ValueError("policy action_diagnostics must return a residual_std entry.")
             residual_std = _as_numpy(diagnostic_values["residual_std"], "residual_std")
-            if residual_std.shape != (count, 2) or not np.all(np.isfinite(residual_std)):
-                raise ValueError("policy residual_std must have finite shape (num_agents, 2).")
+            # The continuous distribution also contains the movement-fraction
+            # logit.  Keep the historical residual diagnostics restricted to
+            # its two directional coordinates.
+            if residual_std.shape != (count, 3) or not np.all(np.isfinite(residual_std)):
+                raise ValueError("policy residual_std must have finite shape (num_agents, 3).")
+            residual_std = residual_std[:, :2]
             if "dirichlet_concentration" in diagnostic_values:
                 dirichlet_concentration = _as_numpy(diagnostic_values["dirichlet_concentration"], "dirichlet_concentration")
                 if dirichlet_concentration.shape != (count, 3) or not np.all(np.isfinite(dirichlet_concentration)):
