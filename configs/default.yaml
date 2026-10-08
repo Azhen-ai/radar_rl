@@ -139,6 +139,10 @@ training:
     num_layers: 2
     num_heads: 4
     dropout: 0.0
+    # Accumulate several complete episodes before each on-policy PPO update.
+    # Five 100-step episodes yield an approximately 500-transition batch and
+    # align with the 25-episode checkpoint interval.
+    rollout_episodes: 5
     update_epochs: 4
     minibatch_size: null
     save_interval: 25

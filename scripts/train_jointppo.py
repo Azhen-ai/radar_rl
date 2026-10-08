@@ -273,6 +273,9 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
         raise ValueError("entropy coefficients must be non-negative.")
     if not 0.0 < entropy_anneal_fraction <= 1.0:
         raise ValueError("entropy_anneal_fraction must be in (0, 1].")
+    rollout_episodes = int(setting(config, "rollout_episodes", 1))
+    if rollout_episodes <= 0:
+        raise ValueError("rollout_episodes must be positive.")
     history: list[dict] = []
     validation_config = config.get("training", {}).get("validation", {})
     if not isinstance(validation_config, dict):
@@ -283,9 +286,10 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
         raise ValueError("training.validation.selection_mode must be 'max' or 'min'.")
     best_value = -np.inf if selection_mode == "max" else np.inf
     validation_history: list[dict] = []
+    buffer = JointRolloutBuffer(gamma=gamma, gae_lambda=gae_lambda)
+    batch_episode_count = 0
     for episode in range(start_episode, episodes):
         state = env.reset(seed=seed + episode, joint=True)
-        buffer = JointRolloutBuffer(gamma=gamma, gae_lambda=gae_lambda)
         total_reward = 0.0
         detection_values, rmse_values, spoofing_values = [], [], []
         residual_std_values, residual_saturation_values, residual_abs_values, concentration_values = [], [], [], []
@@ -329,30 +333,40 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             state = next_state
             if done:
                 break
-        buffer.compute_returns_and_advantages()
-        buffer.compute_safety_labels(horizon=int(safety_setting(config, "risk_horizon_steps", 1)))
-        progress = episode / max(episodes - 1, 1)
-        anneal_progress = min(progress / entropy_anneal_fraction, 1.0)
-        agent.policy.set_entropy_coefficients(
-            entropy_coef_start + anneal_progress * (entropy_coef_final - entropy_coef_start),
-            residual_entropy_coef_start + anneal_progress * (residual_entropy_coef_final - residual_entropy_coef_start),
-        )
-        update_metrics = agent.update(
-            buffer,
-            epochs=int(setting(config, "update_epochs", 4)),
-            minibatch_size=setting(config, "minibatch_size", None),
-        )
+        batch_episode_count += 1
+        checkpoint_due = (episode + 1) % save_interval == 0 or episode + 1 == episodes
+        # A checkpoint must always correspond to a policy that consumed every
+        # rollout preceding it.  With the default five-episode batch this also
+        # aligns exactly with the 25-episode checkpoint interval.
+        should_update = batch_episode_count >= rollout_episodes or checkpoint_due
+        update_metrics = {}
+        update_batch_steps = 0
+        if should_update:
+            buffer.compute_returns_and_advantages()
+            buffer.compute_safety_labels(horizon=int(safety_setting(config, "risk_horizon_steps", 1)))
+            progress = episode / max(episodes - 1, 1)
+            anneal_progress = min(progress / entropy_anneal_fraction, 1.0)
+            agent.policy.set_entropy_coefficients(
+                entropy_coef_start + anneal_progress * (entropy_coef_final - entropy_coef_start),
+                residual_entropy_coef_start + anneal_progress * (residual_entropy_coef_final - residual_entropy_coef_start),
+            )
+            update_batch_steps = len(buffer)
+            update_metrics = agent.update(
+                buffer,
+                epochs=int(setting(config, "update_epochs", 4)),
+                minibatch_size=setting(config, "minibatch_size", None),
+            )
         row = {
             "episode": episode,
             "reward": total_reward,
-            "steps": len(buffer),
+            "steps": len(detection_values),
             "mean_detection_probability": float(np.mean(detection_values)),
             "final_detection_probability": detection_values[-1],
             "mean_localization_rmse": float(np.mean(rmse_values)),
             "final_localization_rmse": rmse_values[-1],
             "mean_spoofing_probability": float(np.mean(spoofing_values)),
             "final_spoofing_probability": spoofing_values[-1],
-            "action_clipped_rate": clipped_steps / len(buffer),
+            "action_clipped_rate": clipped_steps / len(detection_values),
             "violation_rate": float(np.mean(violation_values)),
             "outside_threat_zone_rate": float(np.mean(threat_violation_values)),
             "intervention_rate": float(np.mean(intervention_values)),
@@ -370,11 +384,17 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             "violated_constraints": final_info["violated_constraints"],
             "constraint_violations": final_info["constraint_violations"],
             "terminal_penalty": final_info["terminal_penalty"],
+            "update_applied": bool(should_update),
+            "update_batch_episodes": batch_episode_count if should_update else 0,
+            "update_batch_steps": update_batch_steps,
             **update_metrics,
         }
         history.append(row)
         print(json.dumps(row, ensure_ascii=False))
-        if (episode + 1) % save_interval == 0 or episode + 1 == episodes:
+        if should_update:
+            buffer.clear()
+            batch_episode_count = 0
+        if checkpoint_due:
             checkpoint_path = run_dir / "checkpoints" / f"episode_{episode + 1:06d}.pt"
             checkpoint(checkpoint_path, agent, episode, config)
             checkpoint(run_dir / "latest.pt", agent, episode, config)
