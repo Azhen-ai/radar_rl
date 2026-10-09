@@ -45,12 +45,25 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_config(path: Path) -> dict:
+def load_config(path: Path, _seen: set[Path] | None = None) -> dict:
+    path = path.resolve()
+    seen = set() if _seen is None else _seen
+    if path in seen:
+        raise ValueError(f"cyclic config inheritance involving {path}")
+    seen.add(path)
     with path.open("r", encoding="utf-8") as handle:
         config = yaml.safe_load(handle)
     if not isinstance(config, dict):
         raise ValueError("configuration root must be a mapping.")
-    return config
+    parent = config.pop("extends", None)
+    if parent is None:
+        return config
+    if not isinstance(parent, str) or not parent:
+        raise ValueError("extends must be a non-empty relative YAML path.")
+    parent_path = (path.parent / parent).resolve()
+    if parent_path.parent != path.parent:
+        raise ValueError("extends must refer to a YAML file in the same config directory.")
+    return _merge_mapping(load_config(parent_path, seen), config)
 
 
 def setting(config: dict, name: str, default):
@@ -161,6 +174,9 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
         state = env.reset(seed=int(seed), joint=True)
         total_reward = 0.0
         detections, rmses, spoofing = [], [], []
+        reward_components = {name: [] for name in ("detection", "localization", "spoofing")}
+        reward_weights = {name: [] for name in ("detection", "localization", "spoofing")}
+        reward_gaps = {name: [] for name in ("detection", "localization", "spoofing")}
         violations: dict[str, int] = {}
         violation_steps: dict[str, int] = {}
         while True:
@@ -171,6 +187,12 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
             detections.append(float(metrics["detection_probability"]))
             rmses.append(float(metrics["localization_rmse"]))
             spoofing.append(float(metrics["spoofing_probability"]))
+            diagnostics = info.get("reward_diagnostics")
+            if diagnostics is not None:
+                for name in reward_components:
+                    reward_components[name].append(float(diagnostics["components"][name]))
+                    reward_weights[name].append(float(diagnostics["weights"][name]))
+                    reward_gaps[name].append(float(diagnostics["gaps"][name]))
             for name in info["violated_constraints"]:
                 violations[name] = violations.get(name, 0) + 1
                 violation_steps[name] = violation_steps.get(name, 0) + 1
@@ -181,6 +203,10 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
             "mean_detection_probability": float(np.mean(detections)),
             "mean_localization_rmse": float(np.mean(rmses)),
             "mean_spoofing_probability": float(np.mean(spoofing)),
+            **{f"mean_reward_component_{name}": float(np.mean(values)) for name, values in reward_components.items()},
+            **{f"mean_reward_weight_{name}": float(np.mean(values)) for name, values in reward_weights.items()},
+            **{f"mean_task_gap_{name}": float(np.mean(values)) for name, values in reward_gaps.items()},
+            "mean_max_task_gap": float(np.mean(np.max(np.column_stack([reward_gaps[name] for name in reward_gaps]), axis=1))),
             "terminated": bool(terminated), "constraint_violations": violations,
             "constraint_violation_steps": violation_steps,
         })
@@ -192,6 +218,20 @@ def evaluate_agent(agent: JointPPOAgent, config: dict, seeds: list[int]) -> dict
         "mean_spoofing_probability": _mean_std([row["mean_spoofing_probability"] for row in episodes]),
         "termination_rate": float(np.mean([row["terminated"] for row in episodes])),
     }
+    # These are diagnostics rather than checkpoint-selection metrics.  Keeping
+    # them alongside the task outcomes makes an adaptive-reward run auditable
+    # without changing the fixed validation protocol inherited from baseline.
+    for name in ("detection", "localization", "spoofing"):
+        aggregate[f"mean_reward_component_{name}"] = _mean_std(
+            [row[f"mean_reward_component_{name}"] for row in episodes]
+        )
+        aggregate[f"mean_reward_weight_{name}"] = _mean_std(
+            [row[f"mean_reward_weight_{name}"] for row in episodes]
+        )
+        aggregate[f"mean_task_gap_{name}"] = _mean_std(
+            [row[f"mean_task_gap_{name}"] for row in episodes]
+        )
+    aggregate["mean_max_task_gap"] = _mean_std([row["mean_max_task_gap"] for row in episodes])
     names = sorted({name for row in episodes for name in row["constraint_violations"]})
     aggregate["constraint_violation_rate"] = {
         name: float(np.mean([name in row["constraint_violations"] for row in episodes])) for name in names
@@ -292,6 +332,9 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
         state = env.reset(seed=seed + episode, joint=True)
         total_reward = 0.0
         detection_values, rmse_values, spoofing_values = [], [], []
+        reward_component_values = {name: [] for name in ("detection", "localization", "spoofing")}
+        reward_weight_values = {name: [] for name in ("detection", "localization", "spoofing")}
+        reward_gap_values = {name: [] for name in ("detection", "localization", "spoofing")}
         residual_std_values, residual_saturation_values, residual_abs_values, concentration_values = [], [], [], []
         intervention_values, correction_values, violation_values, threat_violation_values = [], [], [], []
         clipped_steps = 0
@@ -318,6 +361,12 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             detection_values.append(float(metrics["detection_probability"]))
             rmse_values.append(float(metrics["localization_rmse"]))
             spoofing_values.append(float(metrics["spoofing_probability"]))
+            diagnostics = info.get("reward_diagnostics")
+            if diagnostics is not None:
+                for name in reward_component_values:
+                    reward_component_values[name].append(float(diagnostics["components"][name]))
+                    reward_weight_values[name].append(float(diagnostics["weights"][name]))
+                    reward_gap_values[name].append(float(diagnostics["gaps"][name]))
             residual_saturation_values.extend((np.abs(policy_step.residual_logits) >= 0.95).ravel())
             residual_abs_values.extend(np.abs(policy_step.residual_logits).ravel())
             if policy_step.residual_std is not None:
@@ -366,6 +415,10 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             "final_localization_rmse": rmse_values[-1],
             "mean_spoofing_probability": float(np.mean(spoofing_values)),
             "final_spoofing_probability": spoofing_values[-1],
+            **{f"mean_reward_component_{name}": float(np.mean(values)) for name, values in reward_component_values.items()},
+            **{f"mean_reward_weight_{name}": float(np.mean(values)) for name, values in reward_weight_values.items()},
+            **{f"mean_task_gap_{name}": float(np.mean(values)) for name, values in reward_gap_values.items()},
+            "mean_max_task_gap": float(np.mean(np.max(np.column_stack([reward_gap_values[name] for name in reward_gap_values]), axis=1))),
             "action_clipped_rate": clipped_steps / len(detection_values),
             "violation_rate": float(np.mean(violation_values)),
             "outside_threat_zone_rate": float(np.mean(threat_violation_values)),

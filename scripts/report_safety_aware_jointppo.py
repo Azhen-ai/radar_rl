@@ -1,4 +1,4 @@
-"""Generate the 2026-10-03 safety-aware JointPPO report and figures.
+"""Generate a safety-aware JointPPO report and figures.
 
 Raw runs are read-only inputs.  The generated CSV, Markdown and PNG files are
 placed beneath ``reports/`` so that experiment artefacts remain reproducible
@@ -24,6 +24,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--runs-root", type=Path, default=ROOT / "runs")
     parser.add_argument("--run-prefix", default="20261003-")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "reports" / "safety_aware_jointppo_20261003")
+    parser.add_argument("--experiment-date", default="2026-10-03", help="Date displayed in the Markdown report.")
     return parser.parse_args()
 
 
@@ -170,22 +171,25 @@ def plot_safety(runs: list[dict], figures: Path) -> None:
     fig.tight_layout(); fig.savefig(figures / "safety_diagnostics.png", dpi=220, bbox_inches="tight"); plt.close(fig)
 
 
-def write_report(runs: list[dict], output: Path) -> None:
+def write_report(runs: list[dict], output: Path, experiment_date: str, run_prefix: str) -> None:
     id_summary, ood_summary = summary(runs, "id"), summary(runs, "ood")
     total_intervention_steps = sum(sum(float(row.get("intervention_rate", 0.0)) * int(row["steps"]) for row in run["metrics"]) for run in runs)
+    active_seeds = sum(any(float(row.get("intervention_rate", 0.0)) > 0.0 for row in run["metrics"]) for run in runs)
+    update_batches = [int(row["update_batch_steps"]) for run in runs for row in run["metrics"] if row.get("update_applied")]
+    batch_description = f"{int(np.median(update_batches))} transitions" if update_batches else "the configured rollout batch"
     final_id = cross_seed([split(run["final"], "id")["return"] for run in runs])
     rows = "\n".join(f"| {run['seed']} | `{run['path'].relative_to(ROOT)}` | {run['best']['episode'] + 1} | {split(run['best'], 'id')['return']:.2f} | {split(run['best'], 'ood')['return']:.2f} | {split(run['final'], 'id')['return']:.2f} |" for run in runs)
-    text = f"""# Safety-aware JointPPO experiment report (2026-10-03)
+    text = f"""# Safety-aware JointPPO experiment report ({experiment_date})
 
 ## Scope
 
-This report covers the three completed safety-aware JointPPO runs from 2026-10-03 (training seeds 42, 43, and 44).  Each run trained for 1,000 episodes and selected `best.pt` by deterministic reward on the same five fixed ID validation seeds.  OOD uses five fixed target-range-shift scenes.  The report and CSV files are reproducible with:
+This report covers the three completed safety-aware JointPPO runs from {experiment_date} (training seeds 42, 43, and 44).  Each run trained for 1,000 episodes and selected `best.pt` by deterministic reward on the same five fixed ID validation seeds.  OOD uses five fixed target-range-shift scenes.  The report and CSV files are reproducible with:
 
 ```powershell
-python scripts/report_safety_aware_jointppo.py
+python scripts/report_safety_aware_jointppo.py --run-prefix {run_prefix} --experiment-date {experiment_date} --output-dir {output}
 ```
 
-The hard threat-zone filter uses a 1 m numerical margin outside the 5 km exclusion radius.  The Safety Critic target is whether the filter activates in the next five steps.  These runs use the updated six-dimensional action: three fusion weights, two directional residual components, and one movement-fraction logit.
+The hard threat-zone filter uses a 1 m numerical margin outside the 5 km exclusion radius.  The Safety Critic target is whether the filter activates in the next five steps.  These runs use the updated six-dimensional action: three fusion weights, two directional residual components, and one movement-fraction logit.  PPO updates use multi-episode on-policy batches of approximately {batch_description}.
 
 ## Selected-checkpoint results
 
@@ -211,7 +215,7 @@ The selected ID return is {fmt(id_summary['return'])}; the final-checkpoint ID r
 1. **Stable ID baseline.** ID detection is high (`{id_summary['pd'][0]:.3f}`) with low mean localisation error (`{id_summary['rmse'][0]:.2f}` m), and variation across training seeds is modest.
 2. **Range-shift OOD failure.** OOD return retains only {ood_summary['return'][0] / id_summary['return'][0]:.1%} of ID return.  Detection falls to `{ood_summary['pd'][0]:.3f}`, RMSE rises to `{ood_summary['rmse'][0]:.2f}` m, and spoofing probability rises to `{ood_summary['spoof'][0]:.3f}`.
 3. **Execution-time safety is preserved.** No post-filter threat-zone violation or terminal constraint violation was observed in the training histories or fixed validation sets.
-4. **Safety learning is unproven.** There were only {total_intervention_steps:.0f} filter-active training step(s) across 3,000 episodes (the sole event is seed 42, episode 297).  Almost every future-intervention label is negative, so Safety Critic risk and hinge/intervention losses collapse toward zero.  Zero violations should be reported as a hard-filter result, not evidence that risk-aware avoidance was learned.
+4. **Safety learning remains data-limited.** There were only {total_intervention_steps:.0f} filter-active training step(s) across 3,000 episodes, from {active_seeds} of {len(runs)} training seeds.  Almost every future-intervention label is negative, so Safety Critic risk and hinge/intervention losses have limited positive supervision.  Zero violations should be reported as a hard-filter result, not evidence that risk-aware avoidance was learned.
 
 ## Figures
 
@@ -234,7 +238,7 @@ def main() -> None:
     args = parse_args(); runs = [collect(path) for path in find_runs(args.runs_root, args.run_prefix)]
     output, figures = args.output_dir, args.output_dir / "figures"
     figures.mkdir(parents=True, exist_ok=True)
-    write_csv(runs, output); plot_training(runs, figures); plot_validation(runs, figures); plot_comparison(runs, figures); plot_safety(runs, figures); write_report(runs, output)
+    write_csv(runs, output); plot_training(runs, figures); plot_validation(runs, figures); plot_comparison(runs, figures); plot_safety(runs, figures); write_report(runs, output, args.experiment_date, args.run_prefix)
     print(f"report={output / 'safety_aware_report.md'}")
 
 

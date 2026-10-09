@@ -39,7 +39,7 @@ from ..radar.directions import (
     compute_localization_directions,
     compute_spoofing_directions,
 )
-from ..reward import FixedWeightReward
+from ..reward import FixedWeightReward, RewardResult, TaskAdaptiveReward
 
 
 class RadarEnvironment:
@@ -157,7 +157,8 @@ class RadarEnvironment:
             step_index=self.state.step_index + 1,
         )
         metrics = self.evaluate_configuration()
-        base_reward = self.compute_reward(metrics)
+        reward_result = self.reward_result(metrics)
+        base_reward = reward_result.reward if reward_result is not None else self.compute_reward(metrics)
         constraints = metrics["constraints"]
         terminated = not all(constraints.values())
         truncated = self.state.step_index >= int(self._task_option("max_steps", 100))
@@ -173,6 +174,13 @@ class RadarEnvironment:
             "base_reward": float(base_reward),
             "terminal_penalty": terminal_penalty,
         }
+        if reward_result is not None:
+            info["reward_diagnostics"] = {
+                "components": reward_result.components,
+                "weights": reward_result.weights,
+                "gaps": reward_result.gaps,
+                "constraint_penalty": reward_result.constraint_penalty,
+            }
         observation = self.joint_state() if joint else self._observations()
         return observation, reward, terminated, truncated, info
 
@@ -432,19 +440,50 @@ class RadarEnvironment:
         penalty = float(self._reward_option("constraint_penalty", 0.0))
         if not np.isfinite(penalty) or penalty < 0.0:
             raise ValueError("reward.constraint_penalty must be a non-negative finite number.")
-        if "spoofing_probability" in metrics or "p_spoof" in metrics or "spoofing" in metrics:
+        reward_result = self.reward_result(metrics)
+        if reward_result is not None:
+            return reward_result.reward
+
+        # Legacy two-objective path for callers without spoofing metrics.
+        reward = 0.0 if np.isposinf(rmse) else pd / (1.0 + rmse / rmse_reference)
+        return float(reward - penalty * self._constraint_violation_count(metrics))
+
+    def reward_result(self, metrics: Mapping[str, Any]) -> RewardResult | None:
+        """Return full three-task reward diagnostics when spoofing is available.
+
+        The legacy two-task callers retain their historical scalar reward
+        path.  JointPPO environments always provide all three metrics.
+        """
+        if not any(name in metrics for name in ("spoofing_probability", "p_spoof", "spoofing")):
+            return None
+        rmse_reference = float(self._reward_option("rmse_reference", 1000.0))
+        penalty = float(self._reward_option("constraint_penalty", 0.0))
+        return self._reward_function(rmse_reference=rmse_reference, constraint_penalty=penalty).evaluate(metrics)
+
+    def _reward_function(self, *, rmse_reference: float, constraint_penalty: float):
+        mode = self._reward_option("mode", "fixed")
+        if mode == "fixed":
             weights = self._reward_option(
                 "objective_weights", {"detection": 0.4, "localization": 0.3, "spoofing": 0.3}
             )
             if not isinstance(weights, Mapping):
                 raise TypeError("reward.objective_weights must be a mapping.")
-            return FixedWeightReward(
-                weights, rmse_reference=rmse_reference, constraint_penalty=penalty
-            ).evaluate(metrics).reward
-
-        # Legacy two-objective path for callers without spoofing metrics.
-        reward = 0.0 if np.isposinf(rmse) else pd / (1.0 + rmse / rmse_reference)
-        return float(reward - penalty * self._constraint_violation_count(metrics))
+            return FixedWeightReward(weights, rmse_reference=rmse_reference, constraint_penalty=constraint_penalty)
+        if mode == "task_adaptive":
+            adaptive = self._reward_option("task_adaptive", {})
+            if not isinstance(adaptive, Mapping):
+                raise TypeError("reward.task_adaptive must be a mapping.")
+            requirements = adaptive.get("requirements")
+            if not isinstance(requirements, Mapping):
+                raise TypeError("reward.task_adaptive.requirements must be a mapping.")
+            return TaskAdaptiveReward(
+                requirements,
+                rmse_reference=rmse_reference,
+                temperature=float(adaptive.get("temperature", 1.0)),
+                max_gap=float(adaptive.get("max_gap", 10.0)),
+                constraint_penalty=constraint_penalty,
+            )
+        raise ValueError("reward.mode must be 'fixed' or 'task_adaptive'.")
 
     def _terminal_penalty(self) -> float:
         penalty = float(self._reward_option("terminal_penalty", 0.0))

@@ -48,6 +48,30 @@ def test_compute_reward_includes_anti_spoofing_when_metric_is_available():
     assert reward == pytest.approx(0.4 * 0.8 + 0.3 * 0.5 + 0.3 * 0.75)
 
 
+def test_task_adaptive_reward_is_selected_by_environment_and_exposes_diagnostics():
+    environment = RadarEnvironment(
+        {
+            "reward": {
+                "mode": "task_adaptive",
+                "rmse_reference": 100.0,
+                "task_adaptive": {
+                    "requirements": {"detection": 0.9, "localization": 100.0, "spoofing": 0.1},
+                    "temperature": 1.0,
+                    "max_gap": 5.0,
+                },
+            }
+        }
+    )
+    metrics = {"pd": 0.9, "rmse": 300.0, "p_spoof": 0.1}
+
+    result = environment.reward_result(metrics)
+
+    assert result is not None
+    assert result.gaps == {"detection": 0.0, "localization": 2.0, "spoofing": 0.0}
+    assert result.weights["localization"] > result.weights["detection"]
+    assert environment.compute_reward(metrics) == pytest.approx(result.reward)
+
+
 def test_compute_reward_rejects_invalid_detection_probability():
     with pytest.raises(ValueError, match="detection_probability"):
         RadarEnvironment().compute_reward({"pd": 1.1, "rmse": 20.0})

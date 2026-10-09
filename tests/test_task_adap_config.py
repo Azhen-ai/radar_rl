@@ -1,0 +1,35 @@
+"""Configuration contract for the reward-weight adaptation variant."""
+
+import importlib.util
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TRAINER_PATH = ROOT / "scripts" / "train_jointppo.py"
+
+
+def _load_trainer_module():
+    spec = importlib.util.spec_from_file_location("train_jointppo_for_test", TRAINER_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_task_adap_config_inherits_the_baseline_except_for_reward_weighting():
+    trainer = _load_trainer_module()
+    baseline = trainer.load_config(ROOT / "configs" / "default.yaml")
+    adaptive = trainer.load_config(ROOT / "configs" / "task_adap.yaml")
+
+    expected = trainer._merge_mapping(
+        baseline,
+        {
+            "reward": {
+                "mode": "task_adaptive",
+                "task_adaptive": adaptive["reward"]["task_adaptive"],
+            }
+        },
+    )
+    assert adaptive == expected
+    assert adaptive["training"] == baseline["training"]
+    assert adaptive["environment"] == baseline["environment"]

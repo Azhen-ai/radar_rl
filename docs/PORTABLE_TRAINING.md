@@ -100,6 +100,19 @@ Linux/macOS：
 - `config.yaml`：本次训练使用的配置快照；
 - `run_metadata.json`：启动时间、设备、随机种子和恢复来源。
 
+## 3.1 可视化训练好的策略轨迹
+
+对一个 `best.pt` 在固定环境 seed 上执行确定性 rollout，并输出 ENU 俯视轨迹、威胁区边界、任务指标和策略动作诊断：
+
+```powershell
+python scripts/visualize_jointppo_policy.py `
+  --checkpoint runs/20261008-180509/20261008-180509/best.pt `
+  --seed 10001 `
+  --device cpu
+```
+
+默认输出到 `report/policy_visualizations/`：PNG 显示三部雷达的起终点和完整路径；同名 JSON 保存每一步的位置、reward、Pd、RMSE、欺骗概率、residual、移动 fraction、最小 threat margin 与 filter 干预记录。`--stochastic` 可改为采样策略，用于观察探索期行为；论文或 checkpoint 对比应保持默认确定性动作。
+
 ## 4. 固定验证、best checkpoint 与多 seed
 
 默认配置会依次训练 `training.seeds` 中的 42、43、44 三个 seed。每个保存点都在
@@ -125,6 +138,28 @@ ID validation 的 `selection_metric` / `selection_mode` 决定 `best.pt`。默�
 不要在同一实验的中途修改它们。
 
 训练过程为：`env.reset(joint=True)` 生成包含三类物理方向和物理特征的联合状态；JointPPO 自回归产生“3 个方向权重 + 2 个 residual logits”；环境接收三台雷达的联合动作并执行约束裁剪；每个 episode 后进行一次 PPO 更新。
+
+## 4.1 Task-adaptive reward 实验
+
+`configs/task_adap.yaml` 是固定权重基线（FW-JPPO）的 reward-weight task adaptation 版本（AW-JPPO）。它通过 `extends: default.yaml` 继承基线配置，唯一的训练逻辑差异是每一步的三项任务效用权重：
+
+`weight = softmax(task_gap / temperature)`。
+
+其中 task gap 分别是检测未达到下限、定位 RMSE 超过上限、以及欺骗概率超过上限的相对缺口。`requirements`、`temperature` 与 `max_gap` 必须在训练前冻结；不要看完 AW-JPPO 的结果后再回填这些值。Actor/Critic 输入、动作与安全过滤器、PPO 超参数、rollout 长度、训练 seed、固定 ID/OOD validation 集、`best.pt` 的选择指标均与 `default.yaml` 一致。
+
+Windows 下启动 AW-JPPO：
+
+```powershell
+.\scripts\run_train.ps1 -Config configs\task_adap.yaml -OutputRoot runs\task_adap
+```
+
+或直接调用入口：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\train_jointppo.py --config configs\task_adap.yaml --output-root runs\task_adap
+```
+
+除了既有任务与安全指标，`metrics.json` 和 `validation.json` 会记录 `mean_reward_weight_*`、`mean_reward_component_*`、`mean_task_gap_*` 与 `mean_max_task_gap`。它们用于解释权重是否确实聚焦于未满足任务；不要把 AW-JPPO 的标量 reward 与固定权重 reward 当作跨版本的唯一结论，报告时应同时给出原始 Pd、RMSE、欺骗概率和安全违规率。
 
 ## 5. 断点恢复与迁移 checkpoint
 

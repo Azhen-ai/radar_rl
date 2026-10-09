@@ -1,0 +1,16 @@
+# AW-JPPO: only the task-reward weighting differs from the FW-JPPO baseline.
+# All environment, network, safety, PPO, rollout and validation settings are
+# inherited unchanged from default.yaml.
+extends: default.yaml
+
+reward:
+  mode: task_adaptive
+  # Freeze these requirements before training.  They describe the desired
+  # operating point, not values fitted after observing AW-JPPO outcomes.
+  task_adaptive:
+    requirements:
+      detection: 0.95       # P_D >= 0.95
+      localization: 10.0    # RMSE <= 10 m
+      spoofing: 0.30        # P_spoof <= 0.30
+    temperature: 0.50       # softmax(gap / temperature)
+    max_gap: 5.0
