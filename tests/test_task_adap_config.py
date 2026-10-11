@@ -33,3 +33,11 @@ def test_task_adap_config_inherits_the_baseline_except_for_reward_weighting():
     assert adaptive == expected
     assert adaptive["training"] == baseline["training"]
     assert adaptive["environment"] == baseline["environment"]
+
+
+def test_task_context_config_only_adds_the_explicit_task_context_input():
+    trainer = _load_trainer_module()
+    adaptive = trainer.load_config(ROOT / "configs" / "task_adap.yaml")
+    context = trainer.load_config(ROOT / "configs" / "task_adap_context.yaml")
+
+    assert context == trainer._merge_mapping(adaptive, {"task_context": {"enabled": True}})

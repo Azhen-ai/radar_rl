@@ -161,6 +161,16 @@ Windows 下启动 AW-JPPO：
 
 除了既有任务与安全指标，`metrics.json` 和 `validation.json` 会记录 `mean_reward_weight_*`、`mean_reward_component_*`、`mean_task_gap_*` 与 `mean_max_task_gap`。它们用于解释权重是否确实聚焦于未满足任务；不要把 AW-JPPO 的标量 reward 与固定权重 reward 当作跨版本的唯一结论，报告时应同时给出原始 Pd、RMSE、欺骗概率和安全违规率。
 
+### Task-context input 消融
+
+`configs/task_adap_context.yaml` 在 AW-JPPO 的基础上，将当前的三项 task gap 和动态 reward weight 同时输入 Actor 与 Centralized Critic。特征顺序固定为 `[gap_detection, gap_localization, gap_spoofing, weight_detection, weight_localization, weight_spoofing]`；gap 使用 `max_gap` 归一化到 `[0, 1]`。每部雷达的 Actor token 都有同一份 context，Critic 同时从全局状态读取该 context。
+
+这会改变 Actor、Critic 与 Safety Critic 的输入维度，因此与 `default.yaml`、`task_adap.yaml` 的 checkpoint 不兼容，必须从头训练。除 `task_context.enabled: true` 外，它继承 `task_adap.yaml` 的全部 reward、环境、安全、PPO、rollout、seed、validation 和 checkpoint-selection 设置：
+
+```powershell
+.\scripts\run_train.ps1 -Config configs\task_adap_context.yaml -OutputRoot runs\task_adap_context
+```
+
 ## 5. 断点恢复与迁移 checkpoint
 
 复制具体运行目录中的 checkpoint，例如

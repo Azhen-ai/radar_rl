@@ -1,0 +1,7 @@
+# AW-JPPO + task-context input ablation.
+# It differs from task_adap.yaml only by exposing the current normalised
+# task gaps and dynamic reward weights to the Actor and Centralized Critic.
+extends: task_adap.yaml
+
+task_context:
+  enabled: true

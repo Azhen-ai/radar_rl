@@ -72,6 +72,39 @@ def test_task_adaptive_reward_is_selected_by_environment_and_exposes_diagnostics
     assert environment.compute_reward(metrics) == pytest.approx(result.reward)
 
 
+def test_task_context_is_appended_to_actor_and_critic_inputs_when_enabled():
+    config = {
+        "task_context": {"enabled": True},
+        "reward": {
+            "mode": "task_adaptive",
+            "rmse_reference": 100.0,
+            "task_adaptive": {
+                "requirements": {"detection": 0.95, "localization": 10.0, "spoofing": 0.3},
+                "temperature": 0.5,
+                "max_gap": 5.0,
+            },
+        },
+    }
+    environment = RadarEnvironment(config)
+
+    state = environment.reset(seed=7, joint=True)
+    metrics = environment.evaluate_configuration()
+    result = environment.reward_result(metrics)
+
+    assert result is not None
+    expected = np.array([
+        result.gaps["detection"] / 5.0,
+        result.gaps["localization"] / 5.0,
+        result.gaps["spoofing"] / 5.0,
+        result.weights["detection"],
+        result.weights["localization"],
+        result.weights["spoofing"],
+    ])
+    assert state.policy_observations.shape[1] == 18  # 5 local + 7 physical + 6 task context
+    assert np.allclose(state.policy_observations[:, -6:], expected)
+    assert np.allclose(state.global_state[-6:], expected)
+
+
 def test_compute_reward_rejects_invalid_detection_probability():
     with pytest.raises(ValueError, match="detection_probability"):
         RadarEnvironment().compute_reward({"pd": 1.1, "rmse": 20.0})
