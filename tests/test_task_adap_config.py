@@ -41,3 +41,14 @@ def test_task_context_config_only_adds_the_explicit_task_context_input():
     context = trainer.load_config(ROOT / "configs" / "task_adap_context.yaml")
 
     assert context == trainer._merge_mapping(adaptive, {"task_context": {"enabled": True}})
+
+
+def test_critic_weight_config_only_appends_dynamic_weights_to_the_critic():
+    trainer = _load_trainer_module()
+    adaptive = trainer.load_config(ROOT / "configs" / "task_adap.yaml")
+    critic_weight = trainer.load_config(ROOT / "configs" / "task_adap_critic_weight.yaml")
+
+    assert critic_weight == trainer._merge_mapping(
+        adaptive,
+        {"task_context": {"enabled": True, "actor": False, "critic": True, "features": "dynamic_weights"}},
+    )

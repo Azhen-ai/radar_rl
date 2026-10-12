@@ -1,0 +1,10 @@
+# AW-JPPO + dynamic-reward-weight input to Critic only.
+# Actor observations, reward, environment, PPO and evaluation protocol remain
+# exactly those inherited from task_adap.yaml.
+extends: task_adap.yaml
+
+task_context:
+  enabled: true
+  actor: false
+  critic: true
+  features: dynamic_weights

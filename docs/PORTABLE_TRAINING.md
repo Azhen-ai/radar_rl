@@ -171,6 +171,16 @@ Windows 下启动 AW-JPPO：
 .\scripts\run_train.ps1 -Config configs\task_adap_context.yaml -OutputRoot runs\task_adap_context
 ```
 
+### Dynamic weight 仅输入 Critic 消融
+
+`configs/task_adap_critic_weight.yaml` 是与 AW-JPPO 的最小差异实验：Actor 输入完全不变；保留 Critic 原有的局部状态、物理方向和全局状态，并仅在其 global state 末尾追加三个当前动态 reward weight：`[weight_detection, weight_localization, weight_spoofing]`。不输入 task gap，不修改 reward、Actor、环境、安全、PPO、rollout、训练 seed、固定 validation 或 best-checkpoint 选择。
+
+```powershell
+.\scripts\run_train.ps1 -Config configs\task_adap_critic_weight.yaml -OutputRoot runs\task_adap_critic_weight
+```
+
+该版本的 Critic（以及复用同一 global state 的 Safety Critic）输入维度改变，因此必须从头训练；Actor checkpoint 形状不变，但为保持完整实验可复现性也不应混用旧 checkpoint。
+
 ## 5. 断点恢复与迁移 checkpoint
 
 复制具体运行目录中的 checkpoint，例如

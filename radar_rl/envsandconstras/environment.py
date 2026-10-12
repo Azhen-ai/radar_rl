@@ -268,7 +268,7 @@ class RadarEnvironment:
             (threat_margins_m - previous_margins) / np.maximum(self._detector_speeds(len(detector_positions_enu)) * float(self._task_option("dt", 1.0)), 1e-6),
         ))
         task_context = self._task_context_features(metrics)
-        if task_context is not None:
+        if task_context is not None and self._task_context_actor_enabled():
             # The context is global at one decision instant, but duplicating it
             # for each token lets the decentralised Actor condition every
             # autoregressive detector decision on the same active priorities.
@@ -287,7 +287,7 @@ class RadarEnvironment:
             threat_margins_m / max(float(self._environment_config().get("threat_radius", 5_000.0)), 1.0),
             (threat_margins_m - previous_margins) / np.maximum(self._detector_speeds(len(detector_positions_enu)) * float(self._task_option("dt", 1.0)), 1e-6),
         ))
-        if task_context is not None:
+        if task_context is not None and self._task_context_critic_enabled():
             # Centralised critics receive the same compact context directly,
             # in addition to the per-agent tokens above.
             global_state = np.concatenate((global_state, task_context))
@@ -401,12 +401,12 @@ class RadarEnvironment:
         return reference
 
     def _task_context_features(self, metrics: Mapping[str, Any]) -> np.ndarray | None:
-        """Return normalised task gaps and current reward weights when enabled.
+        """Return the configured task-priority features when enabled.
 
         The reward evaluator is the single source of truth for task order and
-        gap/weight definitions.  Normalising the clipped gaps by ``max_gap``
-        keeps all six context inputs in [0, 1], while diagnostics continue to
-        log the original (unscaled) gaps.
+        gap/weight definitions.  The full context normalises clipped gaps by
+        ``max_gap``; the critic-only ablation exposes just the three already
+        normalised dynamic weights.
         """
         if not self._task_context_enabled():
             return None
@@ -414,21 +414,36 @@ class RadarEnvironment:
         if result is None:
             raise ValueError("task_context requires all three task metrics and a three-task reward.")
         names = ("detection", "localization", "spoofing")
-        max_gap = self._task_context_max_gap()
-        gaps = np.array([result.gaps[name] / max_gap for name in names], dtype=float)
         weights = np.array([result.weights[name] for name in names], dtype=float)
-        context = np.concatenate((np.clip(gaps, 0.0, 1.0), weights))
+        mode = self._task_context_option("features", "gaps_and_weights")
+        if mode == "dynamic_weights":
+            context = weights
+        elif mode == "gaps_and_weights":
+            max_gap = self._task_context_max_gap()
+            gaps = np.array([result.gaps[name] / max_gap for name in names], dtype=float)
+            context = np.concatenate((np.clip(gaps, 0.0, 1.0), weights))
+        else:
+            raise ValueError("task_context.features must be 'dynamic_weights' or 'gaps_and_weights'.")
         if not np.all(np.isfinite(context)):
             raise ValueError("task context features must be finite.")
         return context
 
     def _task_context_enabled(self) -> bool:
+        return bool(self._task_context_option("enabled", False))
+
+    def _task_context_actor_enabled(self) -> bool:
+        return bool(self._task_context_option("actor", True))
+
+    def _task_context_critic_enabled(self) -> bool:
+        return bool(self._task_context_option("critic", True))
+
+    def _task_context_option(self, name: str, default: Any) -> Any:
         if not isinstance(self.config, Mapping):
-            return False
+            return default
         context = self.config.get("task_context", {})
         if not isinstance(context, Mapping):
             raise TypeError("task_context must be a mapping.")
-        return bool(context.get("enabled", False))
+        return context.get(name, default)
 
     def _task_context_max_gap(self) -> float:
         adaptive = self._reward_option("task_adaptive", {})

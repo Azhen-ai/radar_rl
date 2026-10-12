@@ -105,6 +105,34 @@ def test_task_context_is_appended_to_actor_and_critic_inputs_when_enabled():
     assert np.allclose(state.global_state[-6:], expected)
 
 
+def test_dynamic_weights_can_be_appended_to_critic_without_changing_actor_input():
+    reward = {
+        "mode": "task_adaptive",
+        "rmse_reference": 100.0,
+        "task_adaptive": {
+            "requirements": {"detection": 0.95, "localization": 10.0, "spoofing": 0.3},
+            "temperature": 0.5,
+            "max_gap": 5.0,
+        },
+    }
+    baseline = RadarEnvironment({"reward": reward}).reset(seed=7, joint=True)
+    environment = RadarEnvironment({
+        "reward": reward,
+        "task_context": {
+            "enabled": True, "actor": False, "critic": True, "features": "dynamic_weights",
+        },
+    })
+
+    state = environment.reset(seed=7, joint=True)
+    result = environment.reward_result(environment.evaluate_configuration())
+
+    assert result is not None
+    expected_weights = np.array([result.weights[name] for name in ("detection", "localization", "spoofing")])
+    assert state.policy_observations.shape == baseline.policy_observations.shape
+    assert state.global_state.shape[0] == baseline.global_state.shape[0] + 3
+    assert np.allclose(state.global_state[-3:], expected_weights)
+
+
 def test_compute_reward_rejects_invalid_detection_probability():
     with pytest.raises(ValueError, match="detection_probability"):
         RadarEnvironment().compute_reward({"pd": 1.1, "rmse": 20.0})
