@@ -1,0 +1,9 @@
+# Task-conditioned cross-attention on top of critic-only dynamic weights.
+# The Actor does not receive weights as concatenated observations.  Its radar
+# tokens query three learned task tokens whose scalar values are the current
+# dynamic reward weights.
+extends: task_adap_critic_weight.yaml
+
+task_cross_attention:
+  enabled: true
+  num_heads: 4

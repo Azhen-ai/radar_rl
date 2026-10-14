@@ -181,6 +181,18 @@ Windows 下启动 AW-JPPO：
 
 该版本的 Critic（以及复用同一 global state 的 Safety Critic）输入维度改变，因此必须从头训练；Actor checkpoint 形状不变，但为保持完整实验可复现性也不应混用旧 checkpoint。
 
+### Task-conditioned cross-attention
+
+`configs/task_adap_cross_attention.yaml` 继承 Critic-only dynamic-weight 版本，并在 Actor 中增加 task-conditioned cross-attention。每个决策时刻将三个动态 reward weight 构成独立 task token：`[weight_detection]`、`[weight_localization]`、`[weight_spoofing]`，再加各自可学习的任务身份 embedding。第 n 个自回归 radar token 的 Transformer 隐表示作为 Query，三个 task token 作为 Key/Value，因此生成第 n 部雷达动作时可选择性关注当前任务优先级。
+
+动态 weight 不会拼接到 Actor observation；它作为独立张量随 on-policy rollout 存储，并在 PPO replay 时原样送回 cross-attention，避免执行与训练时的条件不一致。除该 Actor attention layer 外，配置继承 `task_adap_critic_weight.yaml` 的 reward、Critic weight 输入、环境、安全、PPO、rollout、seed、validation 与 checkpoint-selection 设置。
+
+```powershell
+.\scripts\run_train.ps1 -Config configs\task_adap_cross_attention.yaml -OutputRoot runs\task_adap_cross_attention
+```
+
+该 Actor 结构与此前所有 checkpoint 不兼容，必须从头训练。
+
 ## 5. 断点恢复与迁移 checkpoint
 
 复制具体运行目录中的 checkpoint，例如

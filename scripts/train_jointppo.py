@@ -89,6 +89,8 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         dropout=float(setting(config, "dropout", 0.0)),
         min_residual_std=float(setting(config, "min_residual_std", 0.05)),
         max_residual_std=setting(config, "max_residual_std", 1.0),
+        task_cross_attention=bool(config.get("task_cross_attention", {}).get("enabled", False)),
+        task_attention_heads=config.get("task_cross_attention", {}).get("num_heads"),
     )
     critic = CentralizedCritic(
         observation_dim, 6, count, global_state_dim=len(state.global_state),
@@ -352,6 +354,7 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
                 policy_step.value,
                 done,
                 global_state=state.global_state,
+                task_weights=state.task_weights,
                 safe_action=policy_step.safe_actions,
                 intervention=policy_step.intervention,
                 correction_m=policy_step.correction_m,

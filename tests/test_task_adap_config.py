@@ -52,3 +52,13 @@ def test_critic_weight_config_only_appends_dynamic_weights_to_the_critic():
         adaptive,
         {"task_context": {"enabled": True, "actor": False, "critic": True, "features": "dynamic_weights"}},
     )
+
+
+def test_cross_attention_config_only_adds_the_task_token_attention_layer():
+    trainer = _load_trainer_module()
+    critic_weight = trainer.load_config(ROOT / "configs" / "task_adap_critic_weight.yaml")
+    cross_attention = trainer.load_config(ROOT / "configs" / "task_adap_cross_attention.yaml")
+
+    assert cross_attention == trainer._merge_mapping(
+        critic_weight, {"task_cross_attention": {"enabled": True, "num_heads": 4}},
+    )

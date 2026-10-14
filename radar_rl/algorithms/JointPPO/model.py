@@ -95,6 +95,8 @@ class JointTransformerActor(nn.Module):
         concentration_floor: float = 0.05,
         min_residual_std: float = 0.05,
         max_residual_std: float | None = None,
+        task_cross_attention: bool = False,
+        task_attention_heads: int | None = None,
     ) -> None:
         super().__init__()
         if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, movement_dim, hidden_dim, num_layers, num_heads) <= 0:
@@ -117,10 +119,19 @@ class JointTransformerActor(nn.Module):
         self.concentration_floor = concentration_floor
         self.min_residual_std = float(min_residual_std)
         self.max_residual_std = None if max_residual_std is None else float(max_residual_std)
+        self.task_cross_attention = bool(task_cross_attention)
+        self.task_attention_heads = num_heads if task_attention_heads is None else int(task_attention_heads)
+        if self.task_cross_attention and (self.task_attention_heads <= 0 or hidden_dim % self.task_attention_heads):
+            raise ValueError("task_attention_heads must divide hidden_dim when task_cross_attention is enabled.")
         self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
         self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
         self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
         self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
+        if self.task_cross_attention:
+            self.task_weight_embedding = nn.Linear(1, hidden_dim)
+            self.task_embedding = nn.Embedding(3, hidden_dim)
+            self.task_cross_attention_layer = nn.MultiheadAttention(hidden_dim, self.task_attention_heads, batch_first=True)
+            self.task_attention_norm = nn.LayerNorm(hidden_dim)
         block = nn.TransformerEncoderLayer(
             d_model=hidden_dim, nhead=num_heads, dim_feedforward=4 * hidden_dim,
             dropout=dropout, batch_first=True, activation="gelu", norm_first=True,
@@ -131,7 +142,7 @@ class JointTransformerActor(nn.Module):
         self.residual_mean_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
         self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
 
-    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
         """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
 
         Inputs are ``(batch, agents, features)``; unbatched ``(agents,
@@ -152,6 +163,12 @@ class JointTransformerActor(nn.Module):
         )
         causal_mask = torch.triu(torch.ones(agents, agents, device=tokens.device, dtype=torch.bool), diagonal=1)
         encoded = self.transformer(tokens, mask=causal_mask)
+        if self.task_cross_attention:
+            weights = self._task_weights(task_weights, batch, observations.device)
+            task_ids = torch.arange(3, device=observations.device).expand(batch, -1)
+            task_tokens = self.task_weight_embedding(weights.unsqueeze(-1)) + self.task_embedding(task_ids)
+            attended, _ = self.task_cross_attention_layer(encoded, task_tokens, task_tokens, need_weights=False)
+            encoded = self.task_attention_norm(encoded + attended)
         encoded = self.output_norm(encoded)
         concentration = torch.nn.functional.softplus(self.weight_output(encoded)) + self.concentration_floor
         residual_mean = self.residual_mean_output(encoded)
@@ -165,13 +182,13 @@ class JointTransformerActor(nn.Module):
             residual_std = torch.nn.functional.softplus(raw_residual_std) + self.min_residual_std
         return Dirichlet(concentration), SquashedNormal(residual_mean, residual_std)
 
-    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, deterministic: bool = False) -> tuple[Tensor, Tensor]:
+    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, deterministic: bool = False) -> tuple[Tensor, Tensor]:
         """Generate actions one radar at a time and return actions/log-probs."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
         generated = torch.zeros_like(actions)
         log_probs = []
         for agent_index in range(self.num_agents):
-            weight_distribution, residual_distribution = self(observations, physical_directions, generated)
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights)
             weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
             residual = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
             action = torch.cat((weights, residual), dim=-1)
@@ -183,20 +200,20 @@ class JointTransformerActor(nn.Module):
         result_log_probs = torch.stack(log_probs, dim=1)
         return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
 
-    def mean_actions(self, observations: Tensor, physical_directions: Tensor) -> Tensor:
+    def mean_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None) -> Tensor:
         """Return differentiable autoregressive mean actions for safety loss."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
         generated = torch.zeros_like(actions)
         for agent_index in range(self.num_agents):
-            weight_distribution, residual_distribution = self(observations, physical_directions, generated)
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights)
             generated[:, agent_index] = torch.cat((
                 weight_distribution.mean[:, agent_index], residual_distribution.mean[:, agent_index]
             ), dim=-1)
         return generated.squeeze(0) if squeezed else generated
 
-    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor, *, task_weights: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Teacher-force saved actions and return per-agent log-probs/entropy."""
-        weight_distribution, residual_distribution = self(observations, physical_directions, actions)
+        weight_distribution, residual_distribution = self(observations, physical_directions, actions, task_weights=task_weights)
         weights, residual = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
         log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual).sum(dim=-1)
         weight_entropy = weight_distribution.entropy()
@@ -222,6 +239,18 @@ class JointTransformerActor(nn.Module):
             if actions.shape != (observations.shape[0], self.num_agents, self.action_dim):
                 raise ValueError("actions has an incompatible shape.")
         return observations, physical_directions, actions, squeezed
+
+    def _task_weights(self, task_weights: Tensor | None, batch: int, device: torch.device) -> Tensor:
+        if task_weights is None:
+            raise ValueError("task_weights are required when task_cross_attention is enabled.")
+        weights = torch.as_tensor(task_weights, dtype=torch.float32, device=device)
+        if weights.ndim == 1:
+            weights = weights.unsqueeze(0)
+        if weights.shape != (batch, 3) or not torch.isfinite(weights).all() or (weights < 0).any():
+            raise ValueError("task_weights must have finite non-negative shape (batch, 3).")
+        if not torch.allclose(weights.sum(dim=-1), torch.ones(batch, device=device), atol=1e-5):
+            raise ValueError("task_weights must sum to one.")
+        return weights
 
 
 class CentralizedCritic(nn.Module):

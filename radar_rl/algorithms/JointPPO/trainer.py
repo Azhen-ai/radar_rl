@@ -34,15 +34,15 @@ class JointPPO:
         self.optimizer = torch.optim.Adam(parameters, lr=learning_rate)
 
     @torch.no_grad()
-    def act(self, observations, physical_directions, global_state=None, *, deterministic=False):
-        actions, log_probs = self.actor.sample_actions(observations, physical_directions, deterministic=deterministic)
+    def act(self, observations, physical_directions, global_state=None, *, task_weights=None, deterministic=False):
+        actions, log_probs = self.actor.sample_actions(observations, physical_directions, task_weights=task_weights, deterministic=deterministic)
         value = self.critic(observations, physical_directions, global_state)
         return actions, log_probs, value
 
     @torch.no_grad()
-    def action_diagnostics(self, observations, physical_directions, actions) -> dict[str, torch.Tensor]:
+    def action_diagnostics(self, observations, physical_directions, actions, *, task_weights=None) -> dict[str, torch.Tensor]:
         """Return distribution diagnostics for an already sampled joint action."""
-        weight_distribution, residual_distribution = self.actor(observations, physical_directions, actions)
+        weight_distribution, residual_distribution = self.actor(observations, physical_directions, actions, task_weights=task_weights)
         residual_std = residual_distribution.scale
         if torch.as_tensor(observations).ndim == 2:
             residual_std = residual_std.squeeze(0)
@@ -73,8 +73,9 @@ class JointPPO:
             for indices in torch.randperm(size, device=self.device).split(minibatch_size):
                 obs, directions, actions = batch["observations"][indices], batch["physical_directions"][indices], batch["actions"][indices]
                 globals_ = batch.get("global_states"); globals_ = None if globals_ is None else globals_[indices]
+                task_weights = batch.get("task_weights"); task_weights = None if task_weights is None else task_weights[indices]
                 interventions = batch["interventions"][indices]
-                new_per_agent, weight_entropy_per_agent, residual_entropy_per_agent, residual_std = self.actor.evaluate_actions(obs, directions, actions)
+                new_per_agent, weight_entropy_per_agent, residual_entropy_per_agent, residual_std = self.actor.evaluate_actions(obs, directions, actions, task_weights=task_weights)
                 new_joint = new_per_agent.sum(dim=-1)
                 ratio = torch.exp(new_joint - batch["old_log_probs"][indices])
                 surrogate = torch.minimum(ratio * advantages[indices], ratio.clamp(1 - self.clip_ratio, 1 + self.clip_ratio) * advantages[indices])
@@ -104,7 +105,7 @@ class JointPPO:
                     # gradients still flow through differentiable mean actions.
                     for parameter in self.safety_critic.parameters():
                         parameter.requires_grad_(False)
-                    predicted_actions = self.actor.mean_actions(obs, directions)
+                    predicted_actions = self.actor.mean_actions(obs, directions, task_weights=task_weights)
                     safety_risks = self.safety_critic(obs, directions, predicted_actions, globals_)
                     safety_risk = safety_risks.mean()
                     # Apply the threshold per transition.  A low-risk sample

@@ -291,6 +291,7 @@ class RadarEnvironment:
             # Centralised critics receive the same compact context directly,
             # in addition to the per-agent tokens above.
             global_state = np.concatenate((global_state, task_context))
+        task_weights = self._task_attention_weights(metrics)
         dt = float(self._task_option("dt", 1.0))
         return JointRadarState(
             detector_positions=self.state.detector_positions,
@@ -300,6 +301,7 @@ class RadarEnvironment:
             physical_features=physical_features,
             action_distances_m=self._detector_speeds(len(detector_positions_enu)) * dt,
             global_state=global_state,
+            task_weights=task_weights,
             step_index=self.state.step_index,
             target_position_enu=target_position_enu,
             threat_radius_m=float(self._environment_config().get("threat_radius", 5_000.0)),
@@ -453,6 +455,20 @@ class RadarEnvironment:
         if not np.isfinite(max_gap) or max_gap <= 0.0:
             raise ValueError("reward.task_adaptive.max_gap must be positive and finite for task_context.")
         return max_gap
+
+    def _task_attention_weights(self, metrics: Mapping[str, Any]) -> np.ndarray | None:
+        """Return dynamic reward weights as task tokens for Actor attention."""
+        if not isinstance(self.config, Mapping):
+            return None
+        attention = self.config.get("task_cross_attention", {})
+        if not isinstance(attention, Mapping):
+            raise TypeError("task_cross_attention must be a mapping.")
+        if not bool(attention.get("enabled", False)):
+            return None
+        result = self.reward_result(metrics)
+        if result is None:
+            raise ValueError("task_cross_attention requires a three-task reward.")
+        return np.array([result.weights[name] for name in ("detection", "localization", "spoofing")], dtype=float)
 
     def _task_option(self, name: str, default: Any) -> Any:
         if isinstance(self.config, Mapping):

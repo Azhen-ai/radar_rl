@@ -140,11 +140,13 @@ class JointPPOAgent(JointRLAgent):
             raise TypeError("state must be a JointRadarState.")
 
         packed_directions = state.physical_directions.reshape(len(state.detector_positions), -1)
+        task_kwargs = {} if state.task_weights is None else {"task_weights": state.task_weights}
         policy_actions, log_probs, value = self.policy.act(
             state.policy_observations,
             packed_directions,
             state.global_state,
             deterministic=deterministic,
+            **task_kwargs,
         )
         policy_actions = _as_numpy(policy_actions, "actions")
         log_probs = _as_numpy(log_probs, "log_probs")
@@ -162,7 +164,7 @@ class JointPPOAgent(JointRLAgent):
         dirichlet_concentration = None
         diagnostics = getattr(self.policy, "action_diagnostics", None)
         if callable(diagnostics):
-            diagnostic_values = diagnostics(state.policy_observations, packed_directions, policy_actions)
+            diagnostic_values = diagnostics(state.policy_observations, packed_directions, policy_actions, **task_kwargs)
             if not isinstance(diagnostic_values, dict) or "residual_std" not in diagnostic_values:
                 raise ValueError("policy action_diagnostics must return a residual_std entry.")
             residual_std = _as_numpy(diagnostic_values["residual_std"], "residual_std")

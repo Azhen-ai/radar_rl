@@ -11,12 +11,17 @@ class JointRolloutBuffer:
         self.gamma, self.gae_lambda = gamma, gae_lambda
         self.clear()
 
-    def add(self, observation, physical_directions, action, log_prob, reward: float, value: float, done: bool, global_state=None, *, safe_action=None, intervention: bool = False, correction_m: float = 0.0) -> None:
+    def add(self, observation, physical_directions, action, log_prob, reward: float, value: float, done: bool, global_state=None, task_weights=None, *, safe_action=None, intervention: bool = False, correction_m: float = 0.0) -> None:
         has_global_state = global_state is not None
         if self._has_global_state is None:
             self._has_global_state = has_global_state
         elif has_global_state != self._has_global_state:
             raise ValueError("global_state must be supplied consistently for every transition.")
+        has_task_weights = task_weights is not None
+        if self._has_task_weights is None:
+            self._has_task_weights = has_task_weights
+        elif has_task_weights != self._has_task_weights:
+            raise ValueError("task_weights must be supplied consistently for every transition.")
         self.observations.append(_array(observation).copy())
         self.physical_directions.append(_array(physical_directions).copy())
         self.actions.append(_array(action).copy())
@@ -33,6 +38,11 @@ class JointRolloutBuffer:
         self.rewards.append(float(reward)); self.values.append(float(value)); self.dones.append(bool(done))
         if has_global_state:
             self.global_states.append(_array(global_state).copy())
+        if has_task_weights:
+            weights = _array(task_weights)
+            if weights.shape != (3,):
+                raise ValueError("task_weights must have shape (3,).")
+            self.task_weights.append(weights.copy())
 
     def compute_returns_and_advantages(self, last_value: float = 0.0) -> None:
         count = len(self.rewards)
@@ -78,14 +88,17 @@ class JointRolloutBuffer:
         batch = {"observations": torch.as_tensor(np.stack(self.observations), device=device), "physical_directions": torch.as_tensor(np.stack(self.physical_directions), device=device), "actions": torch.as_tensor(np.stack(self.actions), device=device), "safe_actions": torch.as_tensor(np.stack(self.safe_actions), device=device), "interventions": torch.as_tensor(self.interventions, dtype=torch.bool, device=device), "corrections_m": torch.as_tensor(self.corrections_m, device=device), "safety_labels": torch.as_tensor(self.safety_labels, device=device), "old_log_probs": torch.as_tensor(self.log_probs, device=device), "advantages": torch.as_tensor(self.advantages, device=device), "returns": torch.as_tensor(self.returns, device=device)}
         if self.global_states:
             batch["global_states"] = torch.as_tensor(np.stack(self.global_states), device=device)
+        if self.task_weights:
+            batch["task_weights"] = torch.as_tensor(np.stack(self.task_weights), device=device)
         return batch
 
     def clear(self) -> None:
         self.observations, self.physical_directions, self.actions, self.safe_actions, self.log_probs = [], [], [], [], []
         self.interventions, self.corrections_m, self.safety_labels = [], [], None
-        self.rewards, self.values, self.dones, self.global_states = [], [], [], []
+        self.rewards, self.values, self.dones, self.global_states, self.task_weights = [], [], [], [], []
         self.advantages = self.returns = None
         self._has_global_state = None
+        self._has_task_weights = None
 
     def __len__(self) -> int:
         return len(self.rewards)

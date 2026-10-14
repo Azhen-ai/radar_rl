@@ -133,6 +133,26 @@ def test_dynamic_weights_can_be_appended_to_critic_without_changing_actor_input(
     assert np.allclose(state.global_state[-3:], expected_weights)
 
 
+def test_cross_attention_exposes_dynamic_weights_separately_from_actor_observation():
+    config = {
+        "task_cross_attention": {"enabled": True},
+        "reward": {
+            "mode": "task_adaptive",
+            "task_adaptive": {
+                "requirements": {"detection": 0.95, "localization": 10.0, "spoofing": 0.3},
+                "temperature": 0.5,
+                "max_gap": 5.0,
+            },
+        },
+    }
+    state = RadarEnvironment(config).reset(seed=7, joint=True)
+
+    assert state.policy_observations.shape[1] == 12
+    assert state.task_weights is not None
+    assert state.task_weights.shape == (3,)
+    assert state.task_weights.sum() == pytest.approx(1.0)
+
+
 def test_compute_reward_rejects_invalid_detection_probability():
     with pytest.raises(ValueError, match="detection_probability"):
         RadarEnvironment().compute_reward({"pd": 1.1, "rmse": 20.0})

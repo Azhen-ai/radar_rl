@@ -126,6 +126,7 @@ class JointRadarState:
     physical_features: np.ndarray
     action_distances_m: float | np.ndarray
     global_state: Optional[np.ndarray] = None
+    task_weights: Optional[np.ndarray] = None
     step_index: int = 0
     target_position_enu: Optional[np.ndarray] = None
     threat_radius_m: Optional[float] = None
@@ -178,6 +179,12 @@ class JointRadarState:
             self.global_state = np.asarray(self.global_state, dtype=float)
             if self.global_state.ndim != 1 or not np.all(np.isfinite(self.global_state)):
                 raise ValueError("global_state must be a finite one-dimensional array.")
+        if self.task_weights is not None:
+            self.task_weights = np.asarray(self.task_weights, dtype=float)
+            if self.task_weights.shape != (3,) or not np.all(np.isfinite(self.task_weights)) or np.any(self.task_weights < 0.0):
+                raise ValueError("task_weights must be a finite non-negative vector of shape (3,).")
+            if not np.isclose(self.task_weights.sum(), 1.0, atol=1e-6):
+                raise ValueError("task_weights must sum to one.")
         if not isinstance(self.step_index, (int, np.integer)) or self.step_index < 0:
             raise ValueError("step_index must be a non-negative integer.")
 
