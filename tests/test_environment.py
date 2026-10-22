@@ -153,6 +153,21 @@ def test_cross_attention_exposes_dynamic_weights_separately_from_actor_observati
     assert state.task_weights.sum() == pytest.approx(1.0)
 
 
+def test_fw_cross_attention_exposes_fixed_reward_weights_as_task_tokens():
+    environment = RadarEnvironment({
+        "task_cross_attention": {"enabled": True},
+        "reward": {
+            "mode": "fixed",
+            "objective_weights": {"detection": 0.4, "localization": 0.3, "spoofing": 0.3},
+        },
+    })
+    state = environment.reset(seed=7, joint=True)
+
+    assert state.policy_observations.shape[1] == 12
+    assert state.task_weights is not None
+    assert np.allclose(state.task_weights, [0.4, 0.3, 0.3])
+
+
 def test_compute_reward_rejects_invalid_detection_probability():
     with pytest.raises(ValueError, match="detection_probability"):
         RadarEnvironment().compute_reward({"pd": 1.1, "rmse": 20.0})

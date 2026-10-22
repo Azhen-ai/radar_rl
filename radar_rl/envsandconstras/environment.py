@@ -457,7 +457,12 @@ class RadarEnvironment:
         return max_gap
 
     def _task_attention_weights(self, metrics: Mapping[str, Any]) -> np.ndarray | None:
-        """Return dynamic reward weights as task tokens for Actor attention."""
+        """Return the current reward weights as normalized task tokens for Actor attention.
+
+        In AW-JPPO these are state-dependent dynamic weights; in FW+CA they
+        are the fixed objective weights.  Both are kept outside Actor
+        observations and stored with each on-policy transition.
+        """
         if not isinstance(self.config, Mapping):
             return None
         attention = self.config.get("task_cross_attention", {})

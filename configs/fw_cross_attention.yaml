@@ -1,0 +1,10 @@
+# Fixed-weight JointPPO with task-token cross-attention (FW+CA).
+#
+# Reward weights remain the FW baseline's fixed [0.4, 0.3, 0.3].  They are
+# supplied as three separate task tokens to the Actor; they are not appended
+# to its observation, and no task-adaptive reward or Critic context is used.
+extends: default.yaml
+
+task_cross_attention:
+  enabled: true
+  num_heads: 4

@@ -193,6 +193,18 @@ Windows 下启动 AW-JPPO：
 
 该 Actor 结构与此前所有 checkpoint 不兼容，必须从头训练。
 
+### FW + task-conditioned cross-attention
+
+`configs/fw_cross_attention.yaml` 是固定权重基线的 Actor 结构消融（FW+CA）。它继承 `default.yaml`：reward 仍为固定权重 `[0.4, 0.3, 0.3]`，Critic 输入、环境、安全机制、PPO、rollout、训练 seed、validation 与 checkpoint 选择均不变；仅启用 Actor task-conditioned cross-attention。
+
+因此，三个 task token 的数值部分在整个实验中恒为固定 reward weights，而任务身份 embedding 和 cross-attention 的 Q/K/V 投影仍会训练。该实验用于隔离“额外 attention 容量/任务身份先验”对 FW-JPPO 的影响，**不**测试动态任务优先级适配；若需要后者，应使用 AW-JPPO cross-attention。
+
+```powershell
+.\scripts\run_train.ps1 -Config configs\fw_cross_attention.yaml -OutputRoot runs\fw_cross_attention
+```
+
+task weights 仍不拼接到 Actor observation，而是作为独立 task-token 输入随 rollout 存储并在 PPO update 时复用。该 Actor 结构与 FW-JPPO checkpoint 不兼容，必须从头训练。
+
 ## 5. 断点恢复与迁移 checkpoint
 
 复制具体运行目录中的 checkpoint，例如

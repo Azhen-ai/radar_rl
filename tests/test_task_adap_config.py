@@ -62,3 +62,13 @@ def test_cross_attention_config_only_adds_the_task_token_attention_layer():
     assert cross_attention == trainer._merge_mapping(
         critic_weight, {"task_cross_attention": {"enabled": True, "num_heads": 4}},
     )
+
+
+def test_fw_cross_attention_config_preserves_the_fixed_weight_baseline():
+    trainer = _load_trainer_module()
+    baseline = trainer.load_config(ROOT / "configs" / "default.yaml")
+    fw_cross_attention = trainer.load_config(ROOT / "configs" / "fw_cross_attention.yaml")
+
+    assert fw_cross_attention == trainer._merge_mapping(
+        baseline, {"task_cross_attention": {"enabled": True, "num_heads": 4}},
+    )
