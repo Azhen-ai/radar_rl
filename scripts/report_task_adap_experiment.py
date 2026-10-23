@@ -19,6 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 VARIANTS = {
+    "fw_cross_attention": {
+        "title": "FW-JPPO + fixed-weight cross-attention",
+        "config": "fw_cross_attention",
+        "description": "The fixed-weight baseline reward remains unchanged. The Actor alone receives three separate task tokens whose scalar values are the constant fixed objective weights [0.4, 0.3, 0.3].",
+        "interpretation": "This is a structural control: task-token identity embeddings and cross-attention projections are trainable, but the token weight values contain no state-dependent priority signal and the Critic input is unchanged.",
+    },
     "initial_aw": {
         "title": "Initial AW-JPPO (task-adaptive reward)",
         "config": "task_adap",
@@ -180,26 +186,28 @@ def pm(stat: tuple[float, float], digits: int = 2) -> str:
     return f"{stat[0]:.{digits}f} ± {stat[1]:.{digits}f}"
 
 
-def write_report(runs: list[dict], output: Path, variant: str, date: str, run_prefix: str | None = None) -> None:
+def write_report(runs: list[dict], output: Path, variant: str, date: str, run_prefix: str | None = None, runs_root: Path | None = None) -> None:
     info = VARIANTS[variant]
     summaries = {split: {field: sample([metric(run["best"], split)[field] for run in runs]) for field in ("reward", "pd", "rmse", "spoof", "max_gap", "outside_threat_zone_step_rate")} for split in ("id", "ood")}
     rows = "\n".join(f"| {run['seed']} | `{run['name']}` | {run['best']['episode'] + 1} | {metric(run['best'], 'id')['reward']:.2f} | {metric(run['best'], 'id')['pd']:.3f} | {metric(run['best'], 'id')['rmse']:.2f} | {metric(run['best'], 'id')['spoof']:.3f} | {metric(run['best'], 'ood')['reward']:.2f} |" for run in runs)
     active = sum(any(float(row.get("intervention_rate", 0.0) or 0.0) > 0 for row in run["metrics"]) for run in runs)
-    baseline_note = (
-        "- 本报告定义初始 AW-JPPO 参考结果；后续任务条件化方法应与此报告在相同 fixed ID/OOD validation 协议下比较。"
-        if variant == "initial_aw" else
-        "- 与 AW-JPPO 1009 的 ID `P_D=0.937 ± 0.007`、RMSE `8.22 ± 0.71 m`、$P_{spoof}=0.452 ± 0.037$ 相比，本消融不构成稳定性能提升；应作为任务权重条件化的消融记录，而非替代 baseline。"
-    )
+    if variant == "initial_aw":
+        baseline_note = "- 本报告定义初始 AW-JPPO 参考结果；后续任务条件化方法应与此报告在相同 fixed ID/OOD validation 协议下比较。"
+    elif variant == "fw_cross_attention":
+        baseline_note = "- 与 FW-JPPO 1008 的 ID `P_D=0.932 ± 0.011`、RMSE `8.85 ± 1.64 m`、`P_spoof=0.454 ± 0.058` 相比，本结构消融在 ID/OOD 三项任务上均退化，且训练 seed 方差更大。"
+    else:
+        baseline_note = "- 与 AW-JPPO 1009 的 ID `P_D=0.937 ± 0.007`、RMSE `8.22 ± 0.71 m`、$P_{spoof}=0.452 ± 0.037$ 相比，本消融不构成稳定性能提升；应作为任务权重条件化的消融记录，而非替代 baseline。"
     prefix_arg = "" if run_prefix is None else f" --run-prefix {run_prefix}"
+    data_root = (runs_root or runs[0]["dir"].parents[1]).resolve().relative_to(ROOT)
     report = f"""# {info['title']} 实验报告
 
 日期：{date}  
-训练数据：`{runs[0]['dir'].parents[1].relative_to(ROOT)}/`  
+训练数据：`{data_root}/`  
 配置：`configs/{info['config']}.yaml`
 
 ## 实验定义
 
-本实验以 AW-JPPO 的动态奖励权重为基础。{info['description']} {info['interpretation']}
+本实验定义如下。{info['description']} {info['interpretation']}
 
 每个训练 seed 均完成 1,000 episodes；checkpoint 使用同一组 5 个固定 ID validation seeds 的确定性 `mean_reward` 选择 `best.pt`，OOD 结果来自独立固定 OOD seed 集。数值均为三个训练 seed 的均值 ± 样本标准差。
 
@@ -207,7 +215,7 @@ def write_report(runs: list[dict], output: Path, variant: str, date: str, run_pr
 
 | 指标 | ID validation | OOD validation |
 |---|---:|---:|
-| Dynamic episode reward | {pm(summaries['id']['reward'])} | {pm(summaries['ood']['reward'])} |
+| Episode reward | {pm(summaries['id']['reward'])} | {pm(summaries['ood']['reward'])} |
 | Mean $P_D$ | {pm(summaries['id']['pd'], 3)} | {pm(summaries['ood']['pd'], 3)} |
 | Mean RMSE (m) | {pm(summaries['id']['rmse'])} | {pm(summaries['ood']['rmse'])} |
 | Mean $P_{{spoof}}$ | {pm(summaries['id']['spoof'], 3)} | {pm(summaries['ood']['spoof'], 3)} |
@@ -238,7 +246,7 @@ def write_report(runs: list[dict], output: Path, variant: str, date: str, run_pr
 ## 复现
 
 ```powershell
-python scripts/report_task_adap_experiment.py --variant {variant} --runs-root {runs[0]['dir'].parents[1].relative_to(ROOT)}{prefix_arg} --output-dir {output.relative_to(ROOT)} --date {date}
+python scripts/report_task_adap_experiment.py --variant {variant} --runs-root {data_root}{prefix_arg} --output-dir {output.relative_to(ROOT)} --date {date}
 ```
 """
     (output / "report.md").write_text(report, encoding="utf-8")
@@ -248,7 +256,7 @@ def main() -> None:
     options = args(); runs = collect(options.runs_root, options.run_prefix)
     output = options.output_dir.resolve()
     figures = output / "figures"; figures.mkdir(parents=True, exist_ok=True)
-    write_csv(runs, output); plot_training(runs, figures, VARIANTS[options.variant]["title"]); plot_validation(runs, figures); plot_comparison(runs, figures); plot_diagnostics(runs, figures); write_report(runs, output, options.variant, options.date, options.run_prefix)
+    write_csv(runs, output); plot_training(runs, figures, VARIANTS[options.variant]["title"]); plot_validation(runs, figures); plot_comparison(runs, figures); plot_diagnostics(runs, figures); write_report(runs, output, options.variant, options.date, options.run_prefix, options.runs_root)
     print(f"report={output / 'report.md'}")
 
 
