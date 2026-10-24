@@ -225,30 +225,34 @@ class JointTransformerActor(nn.Module):
     def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, deterministic: bool = False) -> tuple[Tensor, Tensor]:
         """Generate actions one radar at a time and return actions/log-probs."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
-        generated = torch.zeros_like(actions)
+        generated_parts: list[Tensor] = []
         log_probs = []
         for agent_index in range(self.num_agents):
+            generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
             weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights)
             weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
             residual = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
             action = torch.cat((weights, residual), dim=-1)
-            generated[:, agent_index] = action
+            generated_parts.append(action)
             log_probs.append(
                 weight_distribution.log_prob(weights.unsqueeze(1)).squeeze(1)[:, agent_index]
                 + residual_distribution.log_prob(residual.unsqueeze(1)).sum(dim=-1).squeeze(1)[:, agent_index]
             )
+        generated = torch.stack(generated_parts, dim=1)
         result_log_probs = torch.stack(log_probs, dim=1)
         return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
 
     def mean_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None) -> Tensor:
         """Return differentiable autoregressive mean actions for safety loss."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
-        generated = torch.zeros_like(actions)
+        generated_parts: list[Tensor] = []
         for agent_index in range(self.num_agents):
+            generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
             weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights)
-            generated[:, agent_index] = torch.cat((
+            generated_parts.append(torch.cat((
                 weight_distribution.mean[:, agent_index], residual_distribution.mean[:, agent_index]
-            ), dim=-1)
+            ), dim=-1))
+        generated = torch.stack(generated_parts, dim=1)
         return generated.squeeze(0) if squeezed else generated
 
     def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor, *, task_weights: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
@@ -291,6 +295,21 @@ class JointTransformerActor(nn.Module):
         if not torch.allclose(weights.sum(dim=-1), torch.ones(batch, device=device), atol=1e-5):
             raise ValueError("task_weights must sum to one.")
         return weights
+
+    def _generated_prefix(self, generated_parts: list[Tensor], *, batch: int, device: torch.device, dtype: torch.dtype) -> Tensor:
+        """Build a complete action sequence without mutating an autograd input.
+
+        ``mean_actions`` is differentiated through by the safety loss.  An
+        in-place assignment into an action tensor after it enters
+        ``action_embedding`` invalidates the tensor saved for backward.
+        """
+        completed = len(generated_parts)
+        if completed:
+            prefix = torch.stack(generated_parts, dim=1)
+        else:
+            prefix = torch.empty(batch, 0, self.action_dim, device=device, dtype=dtype)
+        suffix = torch.zeros(batch, self.num_agents - completed, self.action_dim, device=device, dtype=dtype)
+        return torch.cat((prefix, suffix), dim=1)
 
 
 class CentralizedCritic(nn.Module):

@@ -7,7 +7,7 @@ os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 import torch
 import pytest
 
-from radar_rl.algorithms.JointPPO import JointTransformerActor
+from radar_rl.algorithms.JointPPO import CentralizedCritic, JointPPO, JointRolloutBuffer, JointTransformerActor, SafetyCritic
 
 
 def test_bounded_residual_std_keeps_a_gradient_near_its_upper_limit():
@@ -78,3 +78,46 @@ def test_fusion_action_token_actor_is_causal_and_backpropagates():
     assert residual.mean.shape == (2, 3, 3)
     assert actor.fusion[0].weight.grad is not None
     assert actor.action_embedding[0].weight.grad is not None
+
+
+def test_fusion_action_token_mean_actions_supports_autograd():
+    actor = JointTransformerActor(
+        observation_dim=4,
+        num_agents=3,
+        hidden_dim=12,
+        num_layers=1,
+        num_heads=3,
+        architecture="fusion_action_tokens",
+    )
+    predicted = actor.mean_actions(torch.randn(2, 3, 4), torch.randn(2, 3, 6))
+    predicted.square().mean().backward()
+
+    assert actor.action_embedding[0].weight.grad is not None
+
+
+def test_fusion_action_tokens_support_safety_ppo_update_without_inplace_autograd_error():
+    actor = JointTransformerActor(
+        observation_dim=4, num_agents=3, hidden_dim=12, num_layers=1,
+        num_heads=3, architecture="fusion_action_tokens",
+    )
+    critic = CentralizedCritic(4, 6, 3, hidden_dim=16)
+    safety_critic = SafetyCritic(4, 6, 6, 3, hidden_dim=12)
+    policy = JointPPO(
+        actor, critic, safety_critic=safety_critic, safety_loss_coef=0.5,
+        intervention_loss_coef=0.25, target_kl=None,
+    )
+    buffer = JointRolloutBuffer()
+    for index in range(3):
+        weights = torch.softmax(torch.randn(3, 3), dim=-1)
+        actions = torch.cat((weights, torch.randn(3, 3).tanh()), dim=-1)
+        buffer.add(
+            torch.randn(3, 4), torch.randn(3, 6), actions,
+            torch.zeros(3), reward=1.0, value=0.0, done=index == 2,
+            safe_action=torch.zeros(3, 6), intervention=index == 1,
+        )
+    buffer.compute_returns_and_advantages()
+    buffer.compute_safety_labels(horizon=2)
+
+    metrics = policy.update(buffer, epochs=1)
+
+    assert metrics["updates"] == 1.0
