@@ -1,0 +1,8 @@
+# Fixed-weight structural ablation: local modality fusion followed by an
+# interleaved state/action autoregressive Transformer.  Reward, environment,
+# safety mechanism and PPO hyperparameters remain the FW-JPPO baseline.
+extends: default.yaml
+
+training:
+  joint_ppo:
+    actor_architecture: fusion_action_tokens

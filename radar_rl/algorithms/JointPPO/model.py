@@ -97,6 +97,7 @@ class JointTransformerActor(nn.Module):
         max_residual_std: float | None = None,
         task_cross_attention: bool = False,
         task_attention_heads: int | None = None,
+        architecture: str = "additive_previous_action",
     ) -> None:
         super().__init__()
         if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, movement_dim, hidden_dim, num_layers, num_heads) <= 0:
@@ -104,6 +105,9 @@ class JointTransformerActor(nn.Module):
         if hidden_dim % num_heads:
             raise ValueError("hidden_dim must be divisible by num_heads.")
         self.observation_dim, self.num_agents = observation_dim, num_agents
+        if architecture not in {"additive_previous_action", "fusion_action_tokens"}:
+            raise ValueError("architecture must be 'additive_previous_action' or 'fusion_action_tokens'.")
+        self.architecture = architecture
         if weight_dim != 3:
             raise ValueError("weight_dim must be 3 for [w_det, w_loc, w_spoof].")
         self.physical_direction_dim = physical_direction_dim
@@ -123,10 +127,24 @@ class JointTransformerActor(nn.Module):
         self.task_attention_heads = num_heads if task_attention_heads is None else int(task_attention_heads)
         if self.task_cross_attention and (self.task_attention_heads <= 0 or hidden_dim % self.task_attention_heads):
             raise ValueError("task_attention_heads must divide hidden_dim when task_cross_attention is enabled.")
-        self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
-        self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
-        self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
-        self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
+        if self.architecture == "additive_previous_action":
+            self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
+            self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
+            self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
+            self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
+        else:
+            # Keep state modalities separate until fusion.  The interleaved
+            # action tokens make prior joint decisions explicit Transformer
+            # inputs rather than adding only a_{i-1} to state token i.
+            self.observation_encoder = nn.Sequential(nn.Linear(observation_dim, hidden_dim), nn.GELU())
+            self.direction_encoder = nn.Sequential(nn.Linear(physical_direction_dim, hidden_dim), nn.GELU())
+            self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
+            self.fusion = nn.Sequential(
+                nn.Linear(3 * hidden_dim, hidden_dim), nn.GELU(), nn.LayerNorm(hidden_dim), nn.Linear(hidden_dim, hidden_dim)
+            )
+            self.action_embedding = nn.Sequential(nn.Linear(self.action_dim, hidden_dim), nn.GELU())
+            self.token_type_embedding = nn.Embedding(2, hidden_dim)  # state / action
+            self.sequence_position_embedding = nn.Embedding(2 * num_agents, hidden_dim)
         if self.task_cross_attention:
             self.task_weight_embedding = nn.Linear(1, hidden_dim)
             self.task_embedding = nn.Embedding(3, hidden_dim)
@@ -152,17 +170,39 @@ class JointTransformerActor(nn.Module):
         """
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, actions)
         batch, agents, _ = observations.shape
-        previous = torch.zeros_like(actions)
-        previous[:, 1:] = actions[:, :-1]
         ids = torch.arange(agents, device=observations.device).expand(batch, -1)
-        tokens = (
-            self.observation_embedding(observations)
-            + self.direction_embedding(physical_directions)
-            + self.previous_action_embedding(previous)
-            + self.agent_embedding(ids)
-        )
-        causal_mask = torch.triu(torch.ones(agents, agents, device=tokens.device, dtype=torch.bool), diagonal=1)
+        if self.architecture == "additive_previous_action":
+            previous = torch.zeros_like(actions)
+            previous[:, 1:] = actions[:, :-1]
+            tokens = (
+                self.observation_embedding(observations)
+                + self.direction_embedding(physical_directions)
+                + self.previous_action_embedding(previous)
+                + self.agent_embedding(ids)
+            )
+            state_indices = None
+        else:
+            state_tokens = self.fusion(torch.cat((
+                self.observation_encoder(observations),
+                self.direction_encoder(physical_directions),
+                self.agent_embedding(ids),
+            ), dim=-1))
+            action_tokens = self.action_embedding(actions) + self.agent_embedding(ids)
+            state_type = self.token_type_embedding(torch.zeros_like(ids))
+            action_type = self.token_type_embedding(torch.ones_like(ids))
+            positions = torch.arange(2 * agents, device=observations.device).expand(batch, -1)
+            sequence_position = self.sequence_position_embedding(positions)
+            tokens = torch.empty(batch, 2 * agents, state_tokens.shape[-1], device=observations.device)
+            tokens[:, 0::2] = state_tokens + state_type + sequence_position[:, 0::2]
+            tokens[:, 1::2] = action_tokens + action_type + sequence_position[:, 1::2]
+            state_indices = torch.arange(0, 2 * agents, 2, device=observations.device)
+        sequence_length = tokens.shape[1]
+        causal_mask = torch.triu(torch.ones(sequence_length, sequence_length, device=tokens.device, dtype=torch.bool), diagonal=1)
         encoded = self.transformer(tokens, mask=causal_mask)
+        if state_indices is not None:
+            # The distribution for a_i is read at its state token.  Causality
+            # permits all preceding state/action tokens but not action token i.
+            encoded = encoded[:, state_indices]
         if self.task_cross_attention:
             weights = self._task_weights(task_weights, batch, observations.device)
             task_ids = torch.arange(3, device=observations.device).expand(batch, -1)

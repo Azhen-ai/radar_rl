@@ -1,0 +1,32 @@
+{
+  "FW-JPPO": {
+    "training_seed_index": 2,
+    "checkpoint": "runs/20261008-184735/20261008-184735/best.pt",
+    "scene_seed": 32007
+  },
+  "AW-JPPO": {
+    "training_seed_index": 2,
+    "checkpoint": "runs/20261009-225833/20261009-225833/best.pt",
+    "scene_seed": 32007
+  },
+  "AW+context": {
+    "training_seed_index": 0,
+    "checkpoint": "runs/task_adap_context/task_adap_context/20261011-200845/best.pt",
+    "scene_seed": 32007
+  },
+  "AW+critic-weight": {
+    "training_seed_index": 1,
+    "checkpoint": "runs/task_adap_critic_weight/task_adap_critic_weight/20261012-184028/best.pt",
+    "scene_seed": 32007
+  },
+  "AW+cross-attention": {
+    "training_seed_index": 0,
+    "checkpoint": "runs/task_adap_cross_attention/20261014-192304/20261014-192304/best.pt",
+    "scene_seed": 32007
+  },
+  "FW+cross-attention": {
+    "training_seed_index": 2,
+    "checkpoint": "runs/fw_cross_attention/20261022-152059/best.pt",
+    "scene_seed": 32007
+  }
+}

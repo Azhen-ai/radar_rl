@@ -1,4 +1,8 @@
-"""Roll out a trained JointPPO checkpoint and save an interpretable trajectory plot."""
+"""Portable single-checkpoint Test-ID rollout with trajectory visualisation.
+
+The checkpoint is self-describing: its embedded training config reconstructs
+the compatible Actor/Critic variant (FW, AW, context, or cross-attention).
+"""
 
 from __future__ import annotations
 
@@ -26,13 +30,15 @@ from train_jointppo import build_agent, load_config
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Visualise one deterministic JointPPO rollout from a checkpoint.")
+    parser = argparse.ArgumentParser(description="Test one JointPPO checkpoint and visualise its deterministic trajectory.")
     parser.add_argument("--checkpoint", type=Path, required=True, help="Path to best.pt, latest.pt, or episode_*.pt.")
-    parser.add_argument("--seed", type=int, default=10001, help="Environment seed; default is the first fixed ID validation seed.")
+    parser.add_argument("--seed", type=int, default=30001, help="Fixed Test-ID environment seed (default: 30001).")
     parser.add_argument("--device", default="cpu", help="Torch device used for inference.")
     parser.add_argument("--config", type=Path, default=None, help="Fallback YAML if the checkpoint lacks its config snapshot.")
     parser.add_argument("--stochastic", action="store_true", help="Sample policy actions instead of deterministic means.")
-    parser.add_argument("--output-dir", type=Path, default=ROOT / "report" / "policy_visualizations")
+    parser.add_argument("--max-steps", type=int, default=None, help="Temporary Test-ID horizon override; does not modify the checkpoint or YAML.")
+    parser.add_argument("--label", default=None, help="Optional readable label used in the output filenames and plot title.")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "reports" / "checkpoint_tests")
     return parser.parse_args()
 
 
@@ -185,17 +191,30 @@ def available_output_path(path: Path) -> Path:
 
 def main() -> None:
     args = parse_args()
-    agent, env, _config, checkpoint_episode = load_agent(args.checkpoint, device=args.device, fallback_config=args.config)
+    if args.max_steps is not None and args.max_steps <= 0:
+        raise ValueError("--max-steps must be a positive integer.")
+    agent, env, config, checkpoint_episode = load_agent(args.checkpoint, device=args.device, fallback_config=args.config)
+    original_max_steps = int(config.get("task", {}).get("max_steps", 100))
+    if args.max_steps is not None:
+        # RadarEnvironment reads task.max_steps at each step.  Alter only this
+        # in-memory test copy, preserving the model file and training YAML.
+        if not isinstance(env.config.get("task"), dict):
+            raise ValueError("checkpoint config has no task mapping for --max-steps override.")
+        env.config["task"]["max_steps"] = int(args.max_steps)
     data = rollout(agent, env, seed=args.seed, deterministic=not args.stochastic)
     checkpoint_name = args.checkpoint.parent.name
-    stem = f"{checkpoint_name}_{args.checkpoint.stem}_seed{args.seed}"
+    label = args.label or checkpoint_name
+    safe_label = "".join(character if character.isalnum() or character in "-_" else "_" for character in label)
+    active_max_steps = int(env.config["task"]["max_steps"])
+    stem = f"{safe_label}_{args.checkpoint.stem}_seed{args.seed}_h{active_max_steps}"
     image_path = available_output_path(args.output_dir / f"{stem}.png")
     json_path = image_path.with_suffix(".json")
-    title = f"JointPPO {args.checkpoint.stem} (checkpoint episode {checkpoint_episode}, environment seed {args.seed})"
+    title = f"{label}: {args.checkpoint.stem} (checkpoint ep {checkpoint_episode}, Test-ID seed {args.seed}, horizon {active_max_steps})"
     plot(data, title=title, output=image_path)
     data["checkpoint"] = str(args.checkpoint); data["checkpoint_episode"] = checkpoint_episode; data["deterministic"] = not args.stochastic
+    data["test_max_steps"] = active_max_steps; data["training_max_steps"] = original_max_steps; data["label"] = label
     json_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({"image": str(image_path), "trajectory": str(json_path), "steps": len(data["steps"]), "terminated": data["terminated"]}, ensure_ascii=False))
+    print(json.dumps({"image": str(image_path), "trajectory": str(json_path), "steps": len(data["steps"]), "terminated": data["terminated"], "test_max_steps": active_max_steps}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -56,3 +56,25 @@ def test_task_cross_attention_requires_and_backpropagates_dynamic_weights():
     assert actor.task_weight_embedding.weight.grad is not None
     with pytest.raises(ValueError, match="task_weights"):
         actor(observations, directions, actions)
+
+
+def test_fusion_action_token_actor_is_causal_and_backpropagates():
+    actor = JointTransformerActor(
+        observation_dim=4,
+        num_agents=3,
+        hidden_dim=12,
+        num_layers=1,
+        num_heads=3,
+        architecture="fusion_action_tokens",
+    )
+    observations = torch.randn(2, 3, 4)
+    directions = torch.randn(2, 3, 6)
+    actions = torch.randn(2, 3, 6).tanh()
+    weights, residual = actor(observations, directions, actions)
+    loss = weights.concentration.sum() + residual.scale.sum()
+    loss.backward()
+
+    assert weights.concentration.shape == (2, 3, 3)
+    assert residual.mean.shape == (2, 3, 3)
+    assert actor.fusion[0].weight.grad is not None
+    assert actor.action_embedding[0].weight.grad is not None
