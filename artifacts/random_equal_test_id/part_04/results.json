@@ -1,0 +1,187 @@
+{
+  "config": "D:\\reinforce_learning\\codes\\radar_rl_project\\configs\\default.yaml",
+  "seeds": [
+    31016,
+    31017,
+    31018,
+    31019,
+    31020
+  ],
+  "random_seed": 20261105,
+  "policies": [
+    {
+      "policy": "equal",
+      "episodes": [
+        {
+          "seed": 31016,
+          "reward": 58.83275847932047,
+          "steps": 100,
+          "mean_detection_probability": 0.6840366389175141,
+          "mean_localization_rmse": 18.97001332619089,
+          "mean_spoofing_probability": 0.8077978932008826,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31017,
+          "reward": 63.1384765183016,
+          "steps": 100,
+          "mean_detection_probability": 0.752494258667477,
+          "mean_localization_rmse": 16.29621546837221,
+          "mean_spoofing_probability": 0.7714726996546437,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31018,
+          "reward": 71.16373307463905,
+          "steps": 100,
+          "mean_detection_probability": 0.868569318080113,
+          "mean_localization_rmse": 15.7360829043304,
+          "mean_spoofing_probability": 0.6656562655226724,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31019,
+          "reward": 73.02503173545772,
+          "steps": 100,
+          "mean_detection_probability": 0.8886157883345122,
+          "mean_localization_rmse": 11.721047826205524,
+          "mean_spoofing_probability": 0.6537635182470123,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31020,
+          "reward": 74.91098753067243,
+          "steps": 100,
+          "mean_detection_probability": 0.9108288352596908,
+          "mean_localization_rmse": 12.194063728456813,
+          "mean_spoofing_probability": 0.6183117155918492,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        }
+      ],
+      "aggregate": {
+        "reward": {
+          "mean": 68.21419746767826,
+          "std": 6.171956325911727
+        },
+        "steps": {
+          "mean": 100.0,
+          "std": 0.0
+        },
+        "mean_detection_probability": {
+          "mean": 0.8209089678518614,
+          "std": 0.08758528636601833
+        },
+        "mean_localization_rmse": {
+          "mean": 14.983484650711167,
+          "std": 2.705787882551427
+        },
+        "mean_spoofing_probability": {
+          "mean": 0.7034004184434121,
+          "std": 0.07302218635293083
+        },
+        "intervention_rate": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "termination_rate": 0.0
+      }
+    },
+    {
+      "policy": "random",
+      "episodes": [
+        {
+          "seed": 31016,
+          "reward": 41.837356774134705,
+          "steps": 100,
+          "mean_detection_probability": 0.42061032080364696,
+          "mean_localization_rmse": 32.85250529930741,
+          "mean_spoofing_probability": 0.9318085099991014,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31017,
+          "reward": 47.498225461398484,
+          "steps": 100,
+          "mean_detection_probability": 0.528407453710142,
+          "mean_localization_rmse": 27.421183773642216,
+          "mean_spoofing_probability": 0.9170649402138312,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31018,
+          "reward": 53.49123958116066,
+          "steps": 100,
+          "mean_detection_probability": 0.6751754411823034,
+          "mean_localization_rmse": 29.698030112971523,
+          "mean_spoofing_probability": 0.9028255293341749,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31019,
+          "reward": 59.9322630962321,
+          "steps": 100,
+          "mean_detection_probability": 0.7806240097348639,
+          "mean_localization_rmse": 19.536195255149643,
+          "mean_spoofing_probability": 0.8862951732890764,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        },
+        {
+          "seed": 31020,
+          "reward": 58.552061820265685,
+          "steps": 100,
+          "mean_detection_probability": 0.7679484787769831,
+          "mean_localization_rmse": 24.02228611134349,
+          "mean_spoofing_probability": 0.8872059382801996,
+          "intervention_rate": 0.0,
+          "terminated": false,
+          "constraint_violations": {}
+        }
+      ],
+      "aggregate": {
+        "reward": {
+          "mean": 52.262229346638335,
+          "std": 6.801111344394886
+        },
+        "steps": {
+          "mean": 100.0,
+          "std": 0.0
+        },
+        "mean_detection_probability": {
+          "mean": 0.6345531408415879,
+          "std": 0.13987110019550128
+        },
+        "mean_localization_rmse": {
+          "mean": 26.706040110482853,
+          "std": 4.6011233352046945
+        },
+        "mean_spoofing_probability": {
+          "mean": 0.9050400182232767,
+          "std": 0.01752414608986442
+        },
+        "intervention_rate": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "termination_rate": 0.0
+      }
+    }
+  ]
+}
