@@ -164,7 +164,10 @@ class JointPPOAgent(JointRLAgent):
         dirichlet_concentration = None
         diagnostics = getattr(self.policy, "action_diagnostics", None)
         if callable(diagnostics):
-            diagnostic_values = diagnostics(state.policy_observations, packed_directions, policy_actions, **task_kwargs)
+            diagnostic_values = diagnostics(
+                state.policy_observations, packed_directions, policy_actions,
+                global_state=state.global_state, **task_kwargs,
+            )
             if not isinstance(diagnostic_values, dict) or "residual_std" not in diagnostic_values:
                 raise ValueError("policy action_diagnostics must return a residual_std entry.")
             residual_std = _as_numpy(diagnostic_values["residual_std"], "residual_std")

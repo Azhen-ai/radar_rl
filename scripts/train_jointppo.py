@@ -92,6 +92,7 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         task_cross_attention=bool(config.get("task_cross_attention", {}).get("enabled", False)),
         task_attention_heads=config.get("task_cross_attention", {}).get("num_heads"),
         architecture=str(setting(config, "actor_architecture", "additive_previous_action")),
+        global_context_dim=int(setting(config, "actor_global_context_dim", 0)),
     )
     critic = CentralizedCritic(
         observation_dim, 6, count, global_state_dim=len(state.global_state),

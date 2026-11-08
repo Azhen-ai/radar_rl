@@ -1,0 +1,379 @@
+[
+  {
+    "episode": 4,
+    "checkpoint": "episode_000005.pt",
+    "selection_metric": "mean_reward",
+    "selection_value": 77.94383167791679,
+    "id": {
+      "seeds": [
+        10001,
+        10002,
+        10003,
+        10004,
+        10005
+      ],
+      "episodes": [
+        {
+          "seed": 10001,
+          "reward": 88.07151511194849,
+          "steps": 100,
+          "mean_detection_probability": 0.9999990765696041,
+          "mean_localization_rmse": 23.624486073043744,
+          "mean_spoofing_probability": 0.26477498408440886,
+          "mean_reward_component_detection": 0.9999990765696041,
+          "mean_reward_component_localization": 0.8671600523898862,
+          "mean_reward_component_spoofing": 0.7352250159155912,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 10002,
+          "reward": 80.10959250200337,
+          "steps": 100,
+          "mean_detection_probability": 0.995264502448698,
+          "mean_localization_rmse": 14.03664874457298,
+          "mean_spoofing_probability": 0.5346479117571039,
+          "mean_reward_component_detection": 0.995264502448698,
+          "mean_reward_component_localization": 0.8779483252256175,
+          "mean_reward_component_spoofing": 0.4653520882428961,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 10003,
+          "reward": 87.60263527052531,
+          "steps": 100,
+          "mean_detection_probability": 0.9999988048949143,
+          "mean_localization_rmse": 28.36072194536923,
+          "mean_spoofing_probability": 0.25513101083280776,
+          "mean_reward_component_detection": 0.9999988048949143,
+          "mean_reward_component_localization": 0.8418871133237661,
+          "mean_reward_component_spoofing": 0.7448689891671921,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 10004,
+          "reward": 83.07456071567289,
+          "steps": 100,
+          "mean_detection_probability": 0.9988247754273416,
+          "mean_localization_rmse": 10.293759692194369,
+          "mean_spoofing_probability": 0.47055509648900495,
+          "mean_reward_component_detection": 0.9988247754273416,
+          "mean_reward_component_localization": 0.9079407531083145,
+          "mean_reward_component_spoofing": 0.529444903510995,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 10005,
+          "reward": 50.860854789433894,
+          "steps": 100,
+          "mean_detection_probability": 0.5957635925137282,
+          "mean_localization_rmse": 26.916325847078625,
+          "mean_spoofing_probability": 0.8970105173902005,
+          "mean_reward_component_detection": 0.5957635925137282,
+          "mean_reward_component_localization": 0.7980208870196926,
+          "mean_reward_component_spoofing": 0.10298948260979943,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        }
+      ],
+      "aggregate": {
+        "mean_reward": {
+          "mean": 77.94383167791679,
+          "std": 13.859040342885706
+        },
+        "mean_steps": {
+          "mean": 100.0,
+          "std": 0.0
+        },
+        "mean_detection_probability": {
+          "mean": 0.9179701503708573,
+          "std": 0.16111263021789687
+        },
+        "mean_localization_rmse": {
+          "mean": 20.646388460451792,
+          "std": 7.191073673157328
+        },
+        "mean_spoofing_probability": {
+          "mean": 0.4844239041107052,
+          "std": 0.23399290040632628
+        },
+        "termination_rate": 0.0,
+        "mean_reward_component_detection": {
+          "mean": 0.9179701503708573,
+          "std": 0.16111263021789687
+        },
+        "mean_reward_weight_detection": {
+          "mean": 0.3999999999999999,
+          "std": 0.0
+        },
+        "mean_task_gap_detection": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "mean_reward_component_localization": {
+          "mean": 0.8585914262134555,
+          "std": 0.036962930744825706
+        },
+        "mean_reward_weight_localization": {
+          "mean": 0.3,
+          "std": 0.0
+        },
+        "mean_task_gap_localization": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "mean_reward_component_spoofing": {
+          "mean": 0.5155760958892948,
+          "std": 0.23399290040632628
+        },
+        "mean_reward_weight_spoofing": {
+          "mean": 0.3,
+          "std": 0.0
+        },
+        "mean_task_gap_spoofing": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "mean_max_task_gap": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "constraint_violation_rate": {
+          "outside_threat_zone": 0.0
+        },
+        "constraint_violation_step_rate": {
+          "outside_threat_zone": 0.0
+        }
+      }
+    },
+    "ood": {
+      "seeds": [
+        20001,
+        20002,
+        20003,
+        20004,
+        20005
+      ],
+      "episodes": [
+        {
+          "seed": 20001,
+          "reward": 19.584920286141298,
+          "steps": 100,
+          "mean_detection_probability": 0.05878190546194403,
+          "mean_localization_rmse": 99.4791367653654,
+          "mean_spoofing_probability": 0.9566639993602629,
+          "mean_reward_component_detection": 0.05878190546194403,
+          "mean_reward_component_localization": 0.5311188016157139,
+          "mean_reward_component_spoofing": 0.04333600063973717,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 20002,
+          "reward": 34.268175203091765,
+          "steps": 100,
+          "mean_detection_probability": 0.262889370513227,
+          "mean_localization_rmse": 40.587353728891536,
+          "mean_spoofing_probability": 0.9391598540798912,
+          "mean_reward_component_detection": 0.262889370513227,
+          "mean_reward_component_localization": 0.730913200165314,
+          "mean_reward_component_spoofing": 0.0608401459201088,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 20003,
+          "reward": 19.04778268870792,
+          "steps": 100,
+          "mean_detection_probability": 0.044354623951717694,
+          "mean_localization_rmse": 95.8980754565555,
+          "mean_spoofing_probability": 0.9584557378036342,
+          "mean_reward_component_detection": 0.044354623951717694,
+          "mean_reward_component_localization": 0.5342423288249413,
+          "mean_reward_component_spoofing": 0.04154426219636572,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 20004,
+          "reward": 49.39946578604638,
+          "steps": 100,
+          "mean_detection_probability": 0.586877983907518,
+          "mean_localization_rmse": 35.615076880436064,
+          "mean_spoofing_probability": 0.8801522167781967,
+          "mean_reward_component_detection": 0.586877983907518,
+          "mean_reward_component_localization": 0.7442970977697186,
+          "mean_reward_component_spoofing": 0.11984778322180333,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        },
+        {
+          "seed": 20005,
+          "reward": 20.690883684424843,
+          "steps": 100,
+          "mean_detection_probability": 0.06277874284194013,
+          "mean_localization_rmse": 85.16489877941004,
+          "mean_spoofing_probability": 0.9555373271058903,
+          "mean_reward_component_detection": 0.06277874284194013,
+          "mean_reward_component_localization": 0.5615284594641314,
+          "mean_reward_component_spoofing": 0.04446267289410985,
+          "mean_reward_weight_detection": 0.3999999999999999,
+          "mean_reward_weight_localization": 0.3,
+          "mean_reward_weight_spoofing": 0.3,
+          "mean_task_gap_detection": 0.0,
+          "mean_task_gap_localization": 0.0,
+          "mean_task_gap_spoofing": 0.0,
+          "mean_max_task_gap": 0.0,
+          "terminated": false,
+          "constraint_violations": {},
+          "constraint_violation_steps": {}
+        }
+      ],
+      "aggregate": {
+        "mean_reward": {
+          "mean": 28.59824552968244,
+          "std": 11.830609539915514
+        },
+        "mean_steps": {
+          "mean": 100.0,
+          "std": 0.0
+        },
+        "mean_detection_probability": {
+          "mean": 0.20313652533526935,
+          "std": 0.20812408083939288
+        },
+        "mean_localization_rmse": {
+          "mean": 71.3489083221317,
+          "std": 27.59722051973497
+        },
+        "mean_spoofing_probability": {
+          "mean": 0.937993827025575,
+          "std": 0.029739035014153526
+        },
+        "termination_rate": 0.0,
+        "mean_reward_component_detection": {
+          "mean": 0.20313652533526935,
+          "std": 0.20812408083939288
+        },
+        "mean_reward_weight_detection": {
+          "mean": 0.3999999999999999,
+          "std": 0.0
+        },
+        "mean_task_gap_detection": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "mean_reward_component_localization": {
+          "mean": 0.6204199775679639,
+          "std": 0.09635745038483749
+        },
+        "mean_reward_weight_localization": {
+          "mean": 0.3,
+          "std": 0.0
+        },
+        "mean_task_gap_localization": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "mean_reward_component_spoofing": {
+          "mean": 0.06200617297442497,
+          "std": 0.029739035014153495
+        },
+        "mean_reward_weight_spoofing": {
+          "mean": 0.3,
+          "std": 0.0
+        },
+        "mean_task_gap_spoofing": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "mean_max_task_gap": {
+          "mean": 0.0,
+          "std": 0.0
+        },
+        "constraint_violation_rate": {
+          "outside_threat_zone": 0.0
+        },
+        "constraint_violation_step_rate": {
+          "outside_threat_zone": 0.0
+        }
+      }
+    },
+    "is_best": true
+  }
+]

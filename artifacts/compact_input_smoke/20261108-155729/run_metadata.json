@@ -1,0 +1,7 @@
+{
+  "started_at": "2026-11-08T15:57:29.791311+08:00",
+  "device": "cpu",
+  "seed": 42,
+  "config_path": "D:\\reinforce_learning\\codes\\radar_rl_project\\configs\\fw_compact_inputs.yaml",
+  "resume_checkpoint": null
+}

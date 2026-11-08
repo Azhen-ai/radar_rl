@@ -98,13 +98,17 @@ class JointTransformerActor(nn.Module):
         task_cross_attention: bool = False,
         task_attention_heads: int | None = None,
         architecture: str = "additive_previous_action",
+        global_context_dim: int = 0,
     ) -> None:
         super().__init__()
         if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, movement_dim, hidden_dim, num_layers, num_heads) <= 0:
             raise ValueError("network dimensions must be positive.")
+        if not isinstance(global_context_dim, int) or global_context_dim < 0:
+            raise ValueError("global_context_dim must be a non-negative integer.")
         if hidden_dim % num_heads:
             raise ValueError("hidden_dim must be divisible by num_heads.")
         self.observation_dim, self.num_agents = observation_dim, num_agents
+        self.global_context_dim = global_context_dim
         if architecture not in {"additive_previous_action", "fusion_action_tokens"}:
             raise ValueError("architecture must be 'additive_previous_action' or 'fusion_action_tokens'.")
         self.architecture = architecture
@@ -156,11 +160,12 @@ class JointTransformerActor(nn.Module):
         )
         self.transformer = nn.TransformerEncoder(block, num_layers=num_layers)
         self.output_norm = nn.LayerNorm(hidden_dim)
+        self.global_context_embedding = None if global_context_dim == 0 else nn.Linear(global_context_dim, hidden_dim)
         self.weight_output = nn.Linear(hidden_dim, weight_dim)
         self.residual_mean_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
         self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
 
-    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None, global_context: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
         """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
 
         Inputs are ``(batch, agents, features)``; unbatched ``(agents,
@@ -196,6 +201,12 @@ class JointTransformerActor(nn.Module):
             tokens[:, 0::2] = state_tokens + state_type + sequence_position[:, 0::2]
             tokens[:, 1::2] = action_tokens + action_type + sequence_position[:, 1::2]
             state_indices = torch.arange(0, 2 * agents, 2, device=observations.device)
+        if self.global_context_embedding is not None:
+            context = self._global_context(global_context, batch, observations.device)
+            # Shared values are supplied once per joint decision and embedded
+            # before token processing, rather than copied into every raw
+            # radar observation.
+            tokens = tokens + self.global_context_embedding(context).unsqueeze(1)
         sequence_length = tokens.shape[1]
         causal_mask = torch.triu(torch.ones(sequence_length, sequence_length, device=tokens.device, dtype=torch.bool), diagonal=1)
         encoded = self.transformer(tokens, mask=causal_mask)
@@ -222,14 +233,14 @@ class JointTransformerActor(nn.Module):
             residual_std = torch.nn.functional.softplus(raw_residual_std) + self.min_residual_std
         return Dirichlet(concentration), SquashedNormal(residual_mean, residual_std)
 
-    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, deterministic: bool = False) -> tuple[Tensor, Tensor]:
+    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, deterministic: bool = False) -> tuple[Tensor, Tensor]:
         """Generate actions one radar at a time and return actions/log-probs."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
         generated_parts: list[Tensor] = []
         log_probs = []
         for agent_index in range(self.num_agents):
             generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
-            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights)
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights, global_context=global_context)
             weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
             residual = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
             action = torch.cat((weights, residual), dim=-1)
@@ -242,22 +253,22 @@ class JointTransformerActor(nn.Module):
         result_log_probs = torch.stack(log_probs, dim=1)
         return (generated.squeeze(0), result_log_probs.squeeze(0)) if squeezed else (generated, result_log_probs)
 
-    def mean_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None) -> Tensor:
+    def mean_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, global_context: Tensor | None = None) -> Tensor:
         """Return differentiable autoregressive mean actions for safety loss."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
         generated_parts: list[Tensor] = []
         for agent_index in range(self.num_agents):
             generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
-            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights)
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights, global_context=global_context)
             generated_parts.append(torch.cat((
                 weight_distribution.mean[:, agent_index], residual_distribution.mean[:, agent_index]
             ), dim=-1))
         generated = torch.stack(generated_parts, dim=1)
         return generated.squeeze(0) if squeezed else generated
 
-    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor, *, task_weights: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    def evaluate_actions(self, observations: Tensor, physical_directions: Tensor, actions: Tensor, *, task_weights: Tensor | None = None, global_context: Tensor | None = None) -> tuple[Tensor, Tensor, Tensor, Tensor]:
         """Teacher-force saved actions and return per-agent log-probs/entropy."""
-        weight_distribution, residual_distribution = self(observations, physical_directions, actions, task_weights=task_weights)
+        weight_distribution, residual_distribution = self(observations, physical_directions, actions, task_weights=task_weights, global_context=global_context)
         weights, residual = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
         log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual).sum(dim=-1)
         weight_entropy = weight_distribution.entropy()
@@ -295,6 +306,16 @@ class JointTransformerActor(nn.Module):
         if not torch.allclose(weights.sum(dim=-1), torch.ones(batch, device=device), atol=1e-5):
             raise ValueError("task_weights must sum to one.")
         return weights
+
+    def _global_context(self, global_context: Tensor | None, batch: int, device: torch.device) -> Tensor:
+        if global_context is None:
+            raise ValueError("global_context is required when global_context_dim is enabled.")
+        context = torch.as_tensor(global_context, dtype=torch.float32, device=device)
+        if context.ndim == 1:
+            context = context.unsqueeze(0)
+        if context.shape != (batch, self.global_context_dim) or not torch.isfinite(context).all():
+            raise ValueError(f"global_context must have finite shape (batch, {self.global_context_dim}).")
+        return context
 
     def _generated_prefix(self, generated_parts: list[Tensor], *, batch: int, device: torch.device, dtype: torch.dtype) -> Tensor:
         """Build a complete action sequence without mutating an autograd input.

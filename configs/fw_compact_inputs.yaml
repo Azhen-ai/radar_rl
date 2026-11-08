@@ -1,0 +1,14 @@
+# Fixed-weight JointPPO with a non-redundant state representation.
+# It retains the 1008 Transformer/PPO/safety architecture and all training
+# hyperparameters; only the numerical state passed to the networks changes.
+extends: default.yaml
+
+training:
+  joint_ppo:
+    # Per-radar Actor token: relative target geometry (2), local physics and
+    # risk features (4). Shared task metrics and time appear only once in the
+    # critic global state, rather than being copied into all radar tokens.
+    input_layout: compact_relative_v1
+    # Encoded once, then added to Actor tokens.  It preserves finite-horizon
+    # time and global task state without duplicating raw values per radar.
+    actor_global_context_dim: 4

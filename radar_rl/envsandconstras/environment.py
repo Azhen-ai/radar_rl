@@ -291,6 +291,25 @@ class RadarEnvironment:
             # Centralised critics receive the same compact context directly,
             # in addition to the per-agent tokens above.
             global_state = np.concatenate((global_state, task_context))
+        if self._joint_ppo_option("input_layout", "full_v1") == "compact_relative_v1":
+            # The full representation repeats target coordinates, time and
+            # global task metrics in every radar token, and repeats most of
+            # them again in ``global_state``.  This layout retains the
+            # agent-specific sufficient quantities while expressing geometry
+            # relative to the target (translation invariant):
+            #   local token = [target - radar (2), log-SNR, local Pd,
+            #                  threat margin, threat-margin rate]  (6)
+            #   global      = [combined Pd, RMSE score, P_spoof, time] (4)
+            # Physical directions remain a separate six-dimensional input.
+            # Thus the critic/safety critic see every shared value once,
+            # rather than as both local-token and global duplicates.
+            observations = target_position_enu[:2] - detector_positions_enu[:, :2]
+            physical_features = physical_features[:, (0, 1, 5, 6)]
+            max_steps = max(int(self._task_option("max_steps", 100)), 1)
+            global_state = np.array((
+                metrics["detection_probability"], rmse_score,
+                metrics["spoofing_probability"], self.state.step_index / max_steps,
+            ), dtype=float)
         task_weights = self._task_attention_weights(metrics)
         dt = float(self._task_option("dt", 1.0))
         return JointRadarState(
@@ -446,6 +465,16 @@ class RadarEnvironment:
         if not isinstance(context, Mapping):
             raise TypeError("task_context must be a mapping.")
         return context.get(name, default)
+
+    def _joint_ppo_option(self, name: str, default: Any) -> Any:
+        """Return a JointPPO option without coupling the environment to a trainer."""
+        if not isinstance(self.config, Mapping):
+            return default
+        training = self.config.get("training", {})
+        if not isinstance(training, Mapping):
+            return default
+        joint_ppo = training.get("joint_ppo", {})
+        return joint_ppo.get(name, default) if isinstance(joint_ppo, Mapping) else default
 
     def _task_context_max_gap(self) -> float:
         adaptive = self._reward_option("task_adaptive", {})
