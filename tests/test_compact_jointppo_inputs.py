@@ -31,3 +31,13 @@ def test_full_layout_is_unchanged_by_compact_feature_support():
 
     assert state.policy_observations.shape == (3, 12)
     assert state.global_state.shape == (17,)
+
+
+def test_fusion_compact_config_combines_only_fusion_actor_and_compact_inputs():
+    config = load_config(ROOT / "configs" / "fw_fusion_autoregressive_compact_inputs.yaml")
+    state = RadarEnvironment(config).reset(seed=7, joint=True)
+    policy = build_agent(config, state, "cpu").policy
+
+    assert policy.actor.architecture == "fusion_action_tokens"
+    assert policy.actor.observation_dim == 6
+    assert policy.actor.global_context_dim == 4

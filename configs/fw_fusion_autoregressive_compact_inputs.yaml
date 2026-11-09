@@ -1,0 +1,9 @@
+# Fusion-action-token structural ablation with the compact, non-redundant
+# JointPPO state representation.  This combines only two controlled changes:
+# the fusion autoregressive Actor and compact_relative_v1 inputs.
+extends: fw_fusion_autoregressive.yaml
+
+training:
+  joint_ppo:
+    input_layout: compact_relative_v1
+    actor_global_context_dim: 4
