@@ -1,0 +1,2 @@
+run,checkpoint,episode,scene_seed,reward,steps,terminated,detection_probability,localization_rmse,spoofing_probability
+runs\fw_fusion_autoregressive\fw_fusion_autoregressive\20261024-144924,episode_000025.pt,25,31001,71.77901899749143,100,0,0.9999999999999731,1.9928339152024592,0.13074102406405966

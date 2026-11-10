@@ -39,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=Path, default=None, help="Fallback YAML only for legacy checkpoints without an embedded config.")
     parser.add_argument("--device", default="cpu", help="Torch device for inference.")
     parser.add_argument("--every", type=int, default=1, help="Evaluate every Nth saved checkpoint (default: 1).")
+    parser.add_argument("--force-movement-fraction", type=float, default=None, help="Evaluation-only override for the movement fraction in [0, 1].")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "reports" / "checkpoint_curve", help="Directory for CSV, manifest, and figure.")
     return parser.parse_args()
 
@@ -92,13 +93,16 @@ def load_agent(path: Path, device: str, fallback_config: Path | None):
 
 
 @torch.no_grad()
-def evaluate(agent, env: RadarEnvironment, seeds: list[int]) -> list[dict]:
+def evaluate(agent, env: RadarEnvironment, seeds: list[int], *, force_movement_fraction: float | None = None) -> list[dict]:
     rows = []
     for seed in seeds:
         state = env.reset(seed=seed, joint=True)
         total_reward = 0.0
         while True:
-            actions, _ = agent.act_with_details(state, deterministic=True)
+            actions, _ = agent.act_with_details(
+                state, deterministic=True,
+                movement_fraction_override=force_movement_fraction,
+            )
             state, reward, terminated, truncated, info = env.step(actions, joint=True)
             total_reward += float(reward)
             if terminated or truncated:
@@ -154,9 +158,11 @@ def main() -> None:
         raise ValueError("--every must be positive.")
     if len(set(options.seeds)) != len(options.seeds):
         raise ValueError("--seeds must not contain duplicates.")
+    if options.force_movement_fraction is not None and not 0.0 <= options.force_movement_fraction <= 1.0:
+        raise ValueError("--force-movement-fraction must be in [0, 1].")
     output = options.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    (output / "test_manifest.json").write_text(json.dumps({"seeds": options.seeds, "deterministic": True}, indent=2), encoding="utf-8")
+    (output / "test_manifest.json").write_text(json.dumps({"seeds": options.seeds, "deterministic": True, "force_movement_fraction": options.force_movement_fraction}, indent=2), encoding="utf-8")
 
     scene_rows, summary_rows = [], []
     for run in run_directories(options):
@@ -165,7 +171,7 @@ def main() -> None:
             raise ValueError(f"No episode_*.pt checkpoints in {run}")
         for checkpoint in checkpoints:
             agent, env, episode = load_agent(checkpoint, options.device, options.config)
-            results = evaluate(agent, env, options.seeds)
+            results = evaluate(agent, env, options.seeds, force_movement_fraction=options.force_movement_fraction)
             for result in results:
                 scene_rows.append({"run": str(run.relative_to(ROOT)), "checkpoint": checkpoint.name, "episode": episode, **result})
             rewards = np.asarray([row["reward"] for row in results])
