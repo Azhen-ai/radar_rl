@@ -1,0 +1,2 @@
+run,checkpoint,episode,mean_reward,std_reward,num_scenes,mean_detection_probability,std_mean_detection_probability,mean_localization_rmse,std_mean_localization_rmse,mean_spoofing_probability,std_mean_spoofing_probability
+runs\task_adap_context\task_adap_context\20261011-200845,episode_000025.pt,25,34.215411452858724,0.0,1,0.6301796432004707,0.0,28.18072962243166,0.0,0.9247558907439694,0.0

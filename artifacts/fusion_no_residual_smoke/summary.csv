@@ -1,0 +1,2 @@
+run,checkpoint,episode,mean_reward,std_reward,num_scenes
+runs\fw_fusion_autoregressive\fw_fusion_autoregressive\20261024-144924,episode_000025.pt,25,71.90983707852537,0.0,1

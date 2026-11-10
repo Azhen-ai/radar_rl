@@ -84,6 +84,24 @@ def test_joint_ppo_agent_can_override_movement_fraction_for_evaluation_counterfa
     assert np.allclose((step.actions[:, 5] + 1.0) / 2.0, 0.5)
 
 
+def test_joint_ppo_agent_can_zero_directional_residual_for_evaluation_counterfactuals():
+    reference = np.array([116.4, 39.9, 50.0])
+    state = JointRadarState(
+        detector_positions=enu_to_lla(np.array([[0.0, 0.0, 100.0], [100.0, 0.0, 200.0]]), reference),
+        reference_lla=reference,
+        observations=np.array([[1.0, 2.0], [3.0, 4.0]]),
+        physical_directions=np.array([[[1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]], [[0.0, 1.0], [1.0, 0.0], [0.0, -1.0]]]),
+        physical_features=np.array([[0.1], [0.2]]),
+        action_distances_m=np.array([10.0, 20.0]), global_state=np.array([9.0]),
+    )
+    _, step = JointPPOAgent(_StubJointPPO(), residual_scale=0.1).act_with_details(
+        state, deterministic=True, zero_directional_residual=True,
+    )
+
+    assert np.allclose(step.residual_logits, 0.0)
+    assert np.allclose(step.residual, 0.0)
+
+
 class _ThreatSeekingPolicy:
     def act(self, observations, physical_directions, global_state, *, deterministic):
         # Full-length motion from +10 m towards the target at the origin.

@@ -135,12 +135,13 @@ class JointPPOAgent(JointRLAgent):
     def act_with_details(
         self, state: JointRadarState, *, deterministic: bool = False,
         movement_fraction_override: float | None = None,
+        zero_directional_residual: bool = False,
     ) -> tuple[list[RadarAction], JointPolicyStep]:
         """Generate actions and retain PPO quantities needed for one transition.
 
-        ``movement_fraction_override`` is an evaluation-only counterfactual
-        control.  It changes the executed sixth action component after policy
-        inference; training callers must leave it as ``None``.
+        The override arguments are evaluation-only counterfactual controls.
+        They change executed action components after policy inference;
+        training callers must keep their defaults.
         """
         if not isinstance(state, JointRadarState):
             raise TypeError("state must be a JointRadarState.")
@@ -166,6 +167,8 @@ class JointPPOAgent(JointRLAgent):
             if not np.isfinite(movement_fraction_override) or not 0.0 <= movement_fraction_override <= 1.0:
                 raise ValueError("movement_fraction_override must be finite and in [0, 1].")
             policy_actions[:, 5] = 2.0 * float(movement_fraction_override) - 1.0
+        if zero_directional_residual:
+            policy_actions[:, 3:5] = 0.0
 
         weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:5]
         movement_fraction = np.clip((policy_actions[:, 5] + 1.0) / 2.0, 0.0, 1.0)

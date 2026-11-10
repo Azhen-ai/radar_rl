@@ -1,0 +1,8 @@
+{
+  "seeds": [
+    31001
+  ],
+  "deterministic": true,
+  "force_movement_fraction": null,
+  "force_zero_directional_residual": false
+}
