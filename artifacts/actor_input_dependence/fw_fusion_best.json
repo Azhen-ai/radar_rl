@@ -1,0 +1,67 @@
+{
+  "checkpoint": "runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-144924\\best.pt",
+  "checkpoint_episode": 200,
+  "seeds": [
+    31001,
+    31002,
+    31003,
+    31004
+  ],
+  "states": 40,
+  "pairing": "different seed, nearest same time index",
+  "metric": "per-agent L2 difference, aggregated across states and agents",
+  "observation_swap_directions_fixed": {
+    "observation_l2": {
+      "mean": 17298.288149221487,
+      "median": 16915.42695543602,
+      "p95": 24206.401604870443
+    },
+    "weights": {
+      "mean": 0.009816794147142597,
+      "median": 0.008502101991325617,
+      "p95": 0.01888656197115779
+    },
+    "residual_mean": {
+      "mean": 0.015827463144281257,
+      "median": 0.013154399115592241,
+      "p95": 0.033222712203860284
+    },
+    "heading": {
+      "mean": 0.008632710911339735,
+      "median": 0.007409071200747065,
+      "p95": 0.020961982576317706
+    }
+  },
+  "direction_swap_observations_fixed": {
+    "direction_l2": {
+      "mean": 0.6576283514345374,
+      "median": 0.39168033117278084,
+      "p95": 2.558314405160807
+    },
+    "weights": {
+      "mean": 5.355535307079625e-07,
+      "median": 4.525655299403297e-07,
+      "p95": 1.246614579031302e-06
+    },
+    "residual_mean": {
+      "mean": 2.6275065795999806e-06,
+      "median": 6.951036084501538e-07,
+      "p95": 1.5616499513271262e-05
+    },
+    "heading_total": {
+      "mean": 0.3657014443585723,
+      "median": 0.2605184277541043,
+      "p95": 1.3159222374957775
+    },
+    "heading_geometry_only": {
+      "mean": 0.36570182903788573,
+      "median": 0.26051849903613084,
+      "p95": 1.315925024801349
+    },
+    "heading_policy_only": {
+      "mean": 7.334303797791504e-07,
+      "median": 6.494326040834346e-07,
+      "p95": 1.507441278828957e-06
+    }
+  }
+}

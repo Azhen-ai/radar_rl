@@ -120,6 +120,7 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         intervention_loss_coef=float(safety_setting(config, "intervention_loss_coef", 0.0)),
         max_grad_norm=float(setting(config, "max_grad_norm", 0.5)),
         target_kl=setting(config, "target_kl", 0.02),
+        ppo_gradient_diagnostics=bool(setting(config, "ppo_gradient_diagnostics", False)),
         device=device,
     )
     safety_filter = None

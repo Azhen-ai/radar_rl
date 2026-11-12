@@ -1,3 +1,4 @@
+import copy
 import os
 
 # Match the portable trainer's Windows Anaconda compatibility setting before
@@ -121,3 +122,62 @@ def test_fusion_action_tokens_support_safety_ppo_update_without_inplace_autograd
     metrics = policy.update(buffer, epochs=1)
 
     assert metrics["updates"] == 1.0
+
+
+def test_ppo_gradient_diagnostics_separate_advantage_signal_from_entropy():
+    actor = JointTransformerActor(
+        observation_dim=4, num_agents=3, hidden_dim=12, num_layers=1,
+        num_heads=3, architecture="fusion_action_tokens",
+    )
+    critic = CentralizedCritic(4, 6, 3, hidden_dim=16)
+    policy = JointPPO(
+        actor, critic, entropy_coef=0.01, residual_entropy_coef=0.01,
+        target_kl=None, ppo_gradient_diagnostics=True,
+    )
+    buffer = JointRolloutBuffer()
+    for index in range(4):
+        obs, directions = torch.randn(3, 4), torch.randn(3, 6)
+        actions, log_probs, value = policy.act(obs, directions)
+        buffer.add(obs, directions, actions, log_probs, float(index), value, index == 3)
+    buffer.compute_returns_and_advantages()
+    buffer.compute_safety_labels()
+    positive_metrics = policy.update(buffer, epochs=1)
+    buffer.advantages[:] = 0.0
+
+    metrics = policy.update(buffer, epochs=1)
+
+    assert positive_metrics["raw_advantage_std"] > 0.0
+    assert positive_metrics["ppo_grad_l2_weight_head"] > 0.0
+    assert positive_metrics["ppo_grad_l2_movement_mean_head"] > 0.0
+    assert metrics["ppo_grad_l2_weight_head"] == 0.0
+    assert metrics["ppo_grad_l2_movement_mean_head"] == 0.0
+    assert metrics["total_grad_l2_weight_head"] > 0.0
+    assert metrics["ppo_clipped_fraction"] == 0.0
+    assert metrics["parameter_update_l2_weight_head"] > 0.0
+    assert metrics["probe_weight_abs_change"] > 0.0
+
+
+def test_ppo_gradient_diagnostics_do_not_change_fusion_update():
+    torch.manual_seed(23)
+    actor = JointTransformerActor(
+        observation_dim=4, num_agents=3, hidden_dim=12, num_layers=1,
+        num_heads=3, architecture="fusion_action_tokens", dropout=0.0,
+    )
+    critic = CentralizedCritic(4, 6, 3, hidden_dim=16)
+    plain = JointPPO(copy.deepcopy(actor), copy.deepcopy(critic), target_kl=None)
+    measured = JointPPO(copy.deepcopy(actor), copy.deepcopy(critic), target_kl=None, ppo_gradient_diagnostics=True)
+    buffer = JointRolloutBuffer()
+    for index in range(4):
+        obs, directions = torch.randn(3, 4), torch.randn(3, 6)
+        actions, log_probs, value = plain.act(obs, directions)
+        buffer.add(obs, directions, actions, log_probs, float(index), value, index == 3)
+    buffer.compute_returns_and_advantages()
+    buffer.compute_safety_labels()
+
+    torch.manual_seed(77)
+    plain.update(buffer, epochs=2)
+    torch.manual_seed(77)
+    measured.update(buffer, epochs=2)
+
+    for name, parameter in plain.actor.named_parameters():
+        torch.testing.assert_close(parameter, dict(measured.actor.named_parameters())[name], rtol=0, atol=0)

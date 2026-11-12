@@ -1,0 +1,70 @@
+{
+  "checkpoints": {
+    "700": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000700.pt",
+    "975": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000975.pt"
+  },
+  "seeds": [
+    31001,
+    31002,
+    31003
+  ],
+  "contrast_definition": "weight 975 minus weight 700, with recipient residual and step held fixed",
+  "contrasts": [
+    {
+      "recipient": 700,
+      "full_step": false,
+      "reward_weight_700": 52.61730899699031,
+      "reward_weight_975": 52.44137671720451,
+      "delta_975_minus_700": -0.17593227978579998,
+      "paired_95pct_bootstrap_ci": [
+        -0.2628711654163354,
+        -0.10443669340327943
+      ],
+      "scenes_improved": 0,
+      "scenes_worsened": 3,
+      "number_of_scenes": 3
+    },
+    {
+      "recipient": 975,
+      "full_step": false,
+      "reward_weight_700": 60.5466861857033,
+      "reward_weight_975": 60.218728083624804,
+      "delta_975_minus_700": -0.3279581020784974,
+      "paired_95pct_bootstrap_ci": [
+        -0.42343824659525353,
+        -0.15840693475119139
+      ],
+      "scenes_improved": 0,
+      "scenes_worsened": 3,
+      "number_of_scenes": 3
+    },
+    {
+      "recipient": 700,
+      "full_step": true,
+      "reward_weight_700": 72.05217374306791,
+      "reward_weight_975": 71.95877258807731,
+      "delta_975_minus_700": -0.09340115499060175,
+      "paired_95pct_bootstrap_ci": [
+        -0.15614374872653514,
+        0.006924264972866467
+      ],
+      "scenes_improved": 1,
+      "scenes_worsened": 2,
+      "number_of_scenes": 3
+    },
+    {
+      "recipient": 975,
+      "full_step": true,
+      "reward_weight_700": 72.06841819797619,
+      "reward_weight_975": 71.96951962686121,
+      "delta_975_minus_700": -0.09889857111495814,
+      "paired_95pct_bootstrap_ci": [
+        -0.1624716983802159,
+        0.002732222091310632
+      ],
+      "scenes_improved": 1,
+      "scenes_worsened": 2,
+      "number_of_scenes": 3
+    }
+  ]
+}

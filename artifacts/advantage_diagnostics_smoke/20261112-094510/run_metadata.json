@@ -1,0 +1,7 @@
+{
+  "started_at": "2026-11-12T09:45:10.459356+08:00",
+  "device": "cpu",
+  "seed": 43,
+  "config_path": "D:\\reinforce_learning\\codes\\radar_rl_project\\configs\\fw_fusion_autoregressive.yaml",
+  "resume_checkpoint": null
+}

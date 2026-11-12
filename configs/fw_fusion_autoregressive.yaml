@@ -6,3 +6,4 @@ extends: default.yaml
 training:
   joint_ppo:
     actor_architecture: fusion_action_tokens
+    ppo_gradient_diagnostics: true

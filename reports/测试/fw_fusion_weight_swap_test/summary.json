@@ -1,0 +1,97 @@
+{
+  "checkpoints": {
+    "700": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000700.pt",
+    "975": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000975.pt"
+  },
+  "seeds": [
+    31001,
+    31002,
+    31003,
+    31004,
+    31005,
+    31006,
+    31007,
+    31008,
+    31009,
+    31010,
+    31011,
+    31012,
+    31013,
+    31014,
+    31015,
+    31016,
+    31017,
+    31018,
+    31019,
+    31020,
+    31021,
+    31022,
+    31023,
+    31024,
+    31025,
+    31026,
+    31027,
+    31028,
+    31029,
+    31030
+  ],
+  "contrast_definition": "weight 975 minus weight 700, with recipient residual and step held fixed",
+  "contrasts": [
+    {
+      "recipient": 700,
+      "full_step": false,
+      "reward_weight_700": 56.09796826710582,
+      "reward_weight_975": 55.971687666722815,
+      "delta_975_minus_700": -0.1262806003829912,
+      "paired_95pct_bootstrap_ci": [
+        -0.16259887679611598,
+        -0.09484304777138461
+      ],
+      "scenes_improved": 0,
+      "scenes_worsened": 30,
+      "number_of_scenes": 30
+    },
+    {
+      "recipient": 975,
+      "full_step": false,
+      "reward_weight_700": 63.011893953384096,
+      "reward_weight_975": 62.810307746343106,
+      "delta_975_minus_700": -0.20158620704100444,
+      "paired_95pct_bootstrap_ci": [
+        -0.2466314478154325,
+        -0.15947760351010062
+      ],
+      "scenes_improved": 0,
+      "scenes_worsened": 30,
+      "number_of_scenes": 30
+    },
+    {
+      "recipient": 700,
+      "full_step": true,
+      "reward_weight_700": 73.99793493214999,
+      "reward_weight_975": 73.97543800950801,
+      "delta_975_minus_700": -0.022496922641985863,
+      "paired_95pct_bootstrap_ci": [
+        -0.0526916538382773,
+        0.004645891735688451
+      ],
+      "scenes_improved": 17,
+      "scenes_worsened": 13,
+      "number_of_scenes": 30
+    },
+    {
+      "recipient": 975,
+      "full_step": true,
+      "reward_weight_700": 74.00476922050778,
+      "reward_weight_975": 73.97807927297613,
+      "delta_975_minus_700": -0.026689947531644977,
+      "paired_95pct_bootstrap_ci": [
+        -0.05718270641549163,
+        0.0005739381963592462
+      ],
+      "scenes_improved": 14,
+      "scenes_worsened": 16,
+      "number_of_scenes": 30
+    }
+  ]
+}
