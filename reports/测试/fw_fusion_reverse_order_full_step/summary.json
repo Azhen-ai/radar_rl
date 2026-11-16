@@ -1,0 +1,110 @@
+{
+  "checkpoint": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000975.pt",
+  "episode": 975,
+  "test_seeds": [
+    31001,
+    31002,
+    31003,
+    31004,
+    31005,
+    31006,
+    31007,
+    31008,
+    31009,
+    31010,
+    31011,
+    31012,
+    31013,
+    31014,
+    31015,
+    31016,
+    31017,
+    31018,
+    31019,
+    31020,
+    31021,
+    31022,
+    31023,
+    31024,
+    31025,
+    31026,
+    31027,
+    31028,
+    31029,
+    31030
+  ],
+  "movement_fraction": 1.0,
+  "original_order": [
+    1,
+    2,
+    3
+  ],
+  "reversed_order": [
+    3,
+    2,
+    1
+  ],
+  "radar_identity_preserved": true,
+  "metrics": {
+    "reward": {
+      "forward_mean": 73.97807927297615,
+      "reverse_mean": 74.28555280744975,
+      "reverse_minus_forward": 0.30747353447360176,
+      "paired_95pct_bootstrap_ci": [
+        0.1481217605849416,
+        0.47854446119030913
+      ],
+      "scenes_reverse_better": 26
+    },
+    "steps": {
+      "forward_mean": 100.0,
+      "reverse_mean": 100.0,
+      "reverse_minus_forward": 0.0,
+      "paired_95pct_bootstrap_ci": [
+        0.0,
+        0.0
+      ],
+      "scenes_reverse_better": 0
+    },
+    "terminated": {
+      "forward_mean": 0.0,
+      "reverse_mean": 0.0,
+      "reverse_minus_forward": 0.0,
+      "paired_95pct_bootstrap_ci": [
+        0.0,
+        0.0
+      ],
+      "scenes_reverse_better": 0
+    },
+    "mean_detection_probability": {
+      "forward_mean": 0.8594355482418122,
+      "reverse_mean": 0.857910942747329,
+      "reverse_minus_forward": -0.0015246054944831149,
+      "paired_95pct_bootstrap_ci": [
+        -0.004607366464348754,
+        0.0012831367934053445
+      ],
+      "scenes_reverse_better": 19
+    },
+    "mean_localization_rmse": {
+      "forward_mean": 11.15217849932019,
+      "reverse_mean": 14.510225583964836,
+      "reverse_minus_forward": 3.3580470846446464,
+      "paired_95pct_bootstrap_ci": [
+        2.132655786490714,
+        4.969260463101118
+      ],
+      "scenes_reverse_better": 0
+    },
+    "mean_spoofing_probability": {
+      "forward_mean": 0.5904305408109938,
+      "reverse_mean": 0.5561469670692877,
+      "reverse_minus_forward": -0.03428357374170609,
+      "paired_95pct_bootstrap_ci": [
+        -0.04353383155653935,
+        -0.02520022921347047
+      ],
+      "scenes_reverse_better": 30
+    }
+  }
+}

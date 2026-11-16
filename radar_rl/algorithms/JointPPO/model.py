@@ -165,7 +165,7 @@ class JointTransformerActor(nn.Module):
         self.residual_mean_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
         self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
 
-    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None, global_context: Tensor | None = None) -> tuple[Dirichlet, SquashedNormal]:
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, agent_order: tuple[int, ...] | None = None) -> tuple[Dirichlet, SquashedNormal]:
         """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
 
         Inputs are ``(batch, agents, features)``; unbatched ``(agents,
@@ -175,7 +175,12 @@ class JointTransformerActor(nn.Module):
         """
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, actions)
         batch, agents, _ = observations.shape
-        ids = torch.arange(agents, device=observations.device).expand(batch, -1)
+        if agent_order is None:
+            ids = torch.arange(agents, device=observations.device).expand(batch, -1)
+        else:
+            if len(agent_order) != agents or sorted(agent_order) != list(range(agents)):
+                raise ValueError("agent_order must be a permutation of agent indices.")
+            ids = torch.as_tensor(agent_order, device=observations.device).expand(batch, -1)
         if self.architecture == "additive_previous_action":
             previous = torch.zeros_like(actions)
             previous[:, 1:] = actions[:, :-1]
@@ -233,14 +238,14 @@ class JointTransformerActor(nn.Module):
             residual_std = torch.nn.functional.softplus(raw_residual_std) + self.min_residual_std
         return Dirichlet(concentration), SquashedNormal(residual_mean, residual_std)
 
-    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, deterministic: bool = False) -> tuple[Tensor, Tensor]:
+    def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, deterministic: bool = False, agent_order: tuple[int, ...] | None = None) -> tuple[Tensor, Tensor]:
         """Generate actions one radar at a time and return actions/log-probs."""
         observations, physical_directions, actions, squeezed = self._inputs(observations, physical_directions, None)
         generated_parts: list[Tensor] = []
         log_probs = []
         for agent_index in range(self.num_agents):
             generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
-            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights, global_context=global_context)
+            weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights, global_context=global_context, agent_order=agent_order)
             weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
             residual = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
             action = torch.cat((weights, residual), dim=-1)
