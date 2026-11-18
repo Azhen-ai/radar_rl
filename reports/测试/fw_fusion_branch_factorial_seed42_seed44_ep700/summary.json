@@ -1,0 +1,558 @@
+{
+  "case_means": {
+    "AA": {
+      "reward": 74.38445761270579,
+      "detection_return": 34.51041093467292,
+      "localization_return": 27.269381424133016,
+      "spoofing_return": 12.60466525389982,
+      "penalty_return": 0.0,
+      "interventions": 0.43333333333333335
+    },
+    "BA": {
+      "reward": 73.455131750939,
+      "detection_return": 33.68414969159086,
+      "localization_return": 25.628584610742966,
+      "spoofing_return": 14.142397448605136,
+      "penalty_return": 0.0,
+      "interventions": 0.0
+    },
+    "AB": {
+      "reward": 74.60928347704962,
+      "detection_return": 34.72618166816758,
+      "localization_return": 27.159976156116173,
+      "spoofing_return": 12.723125652765845,
+      "penalty_return": 0.0,
+      "interventions": 2.433333333333333
+    },
+    "BB": {
+      "reward": 73.89971699952773,
+      "detection_return": 34.086424115145704,
+      "localization_return": 25.63298560421696,
+      "spoofing_return": 14.180307280165033,
+      "penalty_return": 0.0,
+      "interventions": 0.0
+    },
+    "A0": {
+      "reward": 74.53153675087918,
+      "detection_return": 34.619724845466344,
+      "localization_return": 27.226859925629732,
+      "spoofing_return": 12.68495197978307,
+      "penalty_return": 0.0,
+      "interventions": 1.1666666666666667
+    },
+    "B0": {
+      "reward": 73.98706214106129,
+      "detection_return": 34.049438998062676,
+      "localization_return": 25.82103658057078,
+      "spoofing_return": 14.116586562427825,
+      "penalty_return": 0.0,
+      "interventions": 0.0
+    }
+  },
+  "contrasts": {
+    "weight_B_minus_A_residual_A": {
+      "reward": {
+        "mean": -0.9293258617667843,
+        "paired_95ci": [
+          -1.2794744309967412,
+          -0.6067611448993655
+        ],
+        "positive_scenes": 5,
+        "negative_scenes": 25
+      },
+      "detection_return": {
+        "mean": -0.8262612430820548,
+        "paired_95ci": [
+          -1.1858085982001323,
+          -0.5037726811840543
+        ],
+        "positive_scenes": 2,
+        "negative_scenes": 28
+      },
+      "localization_return": {
+        "mean": -1.6407968133900463,
+        "paired_95ci": [
+          -1.9363016703163305,
+          -1.3490811840353476
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 30
+      },
+      "spoofing_return": {
+        "mean": 1.5377321947053195,
+        "paired_95ci": [
+          1.3121567264137615,
+          1.7593890058196702
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": -0.43333333333333335,
+        "paired_95ci": [
+          -1.2666666666666666,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 2
+      }
+    },
+    "weight_B_minus_A_residual_B": {
+      "reward": {
+        "mean": -0.7095664775219064,
+        "paired_95ci": [
+          -1.030332566862009,
+          -0.40294543671771677
+        ],
+        "positive_scenes": 7,
+        "negative_scenes": 23
+      },
+      "detection_return": {
+        "mean": -0.639757553021873,
+        "paired_95ci": [
+          -0.9275668483423657,
+          -0.3764930824672953
+        ],
+        "positive_scenes": 4,
+        "negative_scenes": 26
+      },
+      "localization_return": {
+        "mean": -1.5269905518992142,
+        "paired_95ci": [
+          -1.9333601549706838,
+          -1.1449824961030524
+        ],
+        "positive_scenes": 1,
+        "negative_scenes": 29
+      },
+      "spoofing_return": {
+        "mean": 1.4571816273991893,
+        "paired_95ci": [
+          1.2119013963199468,
+          1.7026050543752889
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": -2.433333333333333,
+        "paired_95ci": [
+          -5.033333333333333,
+          -0.3333333333333333
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 5
+      }
+    },
+    "residual_B_minus_A_weight_A": {
+      "reward": {
+        "mean": 0.2248258643438504,
+        "paired_95ci": [
+          0.17929431769601262,
+          0.2734302640550993
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "detection_return": {
+        "mean": 0.2157707334946635,
+        "paired_95ci": [
+          0.151939965297319,
+          0.2795964204964085
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "localization_return": {
+        "mean": -0.10940526801684432,
+        "paired_95ci": [
+          -0.12826137694027331,
+          -0.08934962617429373
+        ],
+        "positive_scenes": 1,
+        "negative_scenes": 29
+      },
+      "spoofing_return": {
+        "mean": 0.11846039886602489,
+        "paired_95ci": [
+          0.09155593786678376,
+          0.14799242463671006
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": 2.0,
+        "paired_95ci": [
+          0.43333333333333335,
+          4.033333333333333
+        ],
+        "positive_scenes": 5,
+        "negative_scenes": 0
+      }
+    },
+    "residual_B_minus_A_weight_B": {
+      "reward": {
+        "mean": 0.4445852485887284,
+        "paired_95ci": [
+          0.24645629042375278,
+          0.6411039406364408
+        ],
+        "positive_scenes": 24,
+        "negative_scenes": 6
+      },
+      "detection_return": {
+        "mean": 0.4022744235548454,
+        "paired_95ci": [
+          0.2557605497730721,
+          0.5584280348816442
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "localization_return": {
+        "mean": 0.00440099347398674,
+        "paired_95ci": [
+          -0.14612867470751287,
+          0.1440521621057293
+        ],
+        "positive_scenes": 19,
+        "negative_scenes": 11
+      },
+      "spoofing_return": {
+        "mean": 0.03790983155989448,
+        "paired_95ci": [
+          -0.0320159285704073,
+          0.10973725217460428
+        ],
+        "positive_scenes": 17,
+        "negative_scenes": 13
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      }
+    },
+    "weight_B_minus_A_residual_zero": {
+      "reward": {
+        "mean": -0.5444746098178815,
+        "paired_95ci": [
+          -0.7768049876574138,
+          -0.331299710813334
+        ],
+        "positive_scenes": 7,
+        "negative_scenes": 23
+      },
+      "detection_return": {
+        "mean": -0.5702858474036774,
+        "paired_95ci": [
+          -0.803385518878923,
+          -0.3591292209160054
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 30
+      },
+      "localization_return": {
+        "mean": -1.405823345058949,
+        "paired_95ci": [
+          -1.701719383551131,
+          -1.1214631286788623
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 30
+      },
+      "spoofing_return": {
+        "mean": 1.4316345826447545,
+        "paired_95ci": [
+          1.2161918141712835,
+          1.6483232828362044
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": -1.1666666666666667,
+        "paired_95ci": [
+          -2.6666666666666665,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 3
+      }
+    },
+    "remove_residual_A": {
+      "reward": {
+        "mean": 0.14707913817340715,
+        "paired_95ci": [
+          0.12168279181596901,
+          0.17502558170978025
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "detection_return": {
+        "mean": 0.10931391079343307,
+        "paired_95ci": [
+          0.07575413314359135,
+          0.1455671835806211
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "localization_return": {
+        "mean": -0.042521498503283205,
+        "paired_95ci": [
+          -0.05089546298591632,
+          -0.033809341569019005
+        ],
+        "positive_scenes": 2,
+        "negative_scenes": 28
+      },
+      "spoofing_return": {
+        "mean": 0.08028672588324998,
+        "paired_95ci": [
+          0.0709152024338304,
+          0.08940273783534429
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": 0.7333333333333333,
+        "paired_95ci": [
+          0.0,
+          1.6333333333333333
+        ],
+        "positive_scenes": 3,
+        "negative_scenes": 0
+      }
+    },
+    "remove_residual_B": {
+      "reward": {
+        "mean": 0.08734514153358149,
+        "paired_95ci": [
+          -0.20325823675767485,
+          0.36214043544338953
+        ],
+        "positive_scenes": 15,
+        "negative_scenes": 15
+      },
+      "detection_return": {
+        "mean": -0.03698511708303478,
+        "paired_95ci": [
+          -0.23973157466209588,
+          0.1387546020006802
+        ],
+        "positive_scenes": 17,
+        "negative_scenes": 13
+      },
+      "localization_return": {
+        "mean": 0.18805097635382673,
+        "paired_95ci": [
+          -0.07337060943144123,
+          0.45250823785039135
+        ],
+        "positive_scenes": 17,
+        "negative_scenes": 13
+      },
+      "spoofing_return": {
+        "mean": -0.06372071773720948,
+        "paired_95ci": [
+          -0.18785397008889845,
+          0.06501138101605466
+        ],
+        "positive_scenes": 13,
+        "negative_scenes": 17
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      }
+    },
+    "native_B_minus_A": {
+      "reward": {
+        "mean": -0.48474061317805595,
+        "paired_95ci": [
+          -0.7733642668744889,
+          -0.19011049088180562
+        ],
+        "positive_scenes": 8,
+        "negative_scenes": 22
+      },
+      "detection_return": {
+        "mean": -0.4239868195272095,
+        "paired_95ci": [
+          -0.6686656020119527,
+          -0.20539521761318344
+        ],
+        "positive_scenes": 11,
+        "negative_scenes": 19
+      },
+      "localization_return": {
+        "mean": -1.6363958199160584,
+        "paired_95ci": [
+          -2.057824412926852,
+          -1.2507816328503916
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 30
+      },
+      "spoofing_return": {
+        "mean": 1.575642026265214,
+        "paired_95ci": [
+          1.3084741228240853,
+          1.8384866124372568
+        ],
+        "positive_scenes": 30,
+        "negative_scenes": 0
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": -0.43333333333333335,
+        "paired_95ci": [
+          -1.2666666666666666,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 2
+      }
+    },
+    "interaction": {
+      "reward": {
+        "mean": 0.21975938424487798,
+        "paired_95ci": [
+          0.021201939934397677,
+          0.4105980322920134
+        ],
+        "positive_scenes": 23,
+        "negative_scenes": 7
+      },
+      "detection_return": {
+        "mean": 0.1865036900601819,
+        "paired_95ci": [
+          0.0771629868738136,
+          0.30496693675842956
+        ],
+        "positive_scenes": 20,
+        "negative_scenes": 10
+      },
+      "localization_return": {
+        "mean": 0.11380626149083106,
+        "paired_95ci": [
+          -0.026498742419421746,
+          0.24334180956947685
+        ],
+        "positive_scenes": 21,
+        "negative_scenes": 9
+      },
+      "spoofing_return": {
+        "mean": -0.0805505673061304,
+        "paired_95ci": [
+          -0.14044533370477932,
+          -0.019649454610182922
+        ],
+        "positive_scenes": 11,
+        "negative_scenes": 19
+      },
+      "penalty_return": {
+        "mean": 0.0,
+        "paired_95ci": [
+          0.0,
+          0.0
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 0
+      },
+      "interventions": {
+        "mean": -2.0,
+        "paired_95ci": [
+          -4.033333333333333,
+          -0.3333333333333333
+        ],
+        "positive_scenes": 0,
+        "negative_scenes": 5
+      }
+    }
+  }
+}

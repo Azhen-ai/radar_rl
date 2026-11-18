@@ -1,0 +1,1378 @@
+{
+  "checkpoints": {
+    "42_700": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-144924\\checkpoints\\episode_000700.pt",
+    "42_975": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-144924\\checkpoints\\episode_000975.pt",
+    "42_1000": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-144924\\checkpoints\\episode_001000.pt",
+    "43_700": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000700.pt",
+    "43_975": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_000975.pt",
+    "43_1000": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-153526\\checkpoints\\episode_001000.pt",
+    "44_700": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-162121\\checkpoints\\episode_000700.pt",
+    "44_975": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-162121\\checkpoints\\episode_000975.pt",
+    "44_1000": "D:\\reinforce_learning\\codes\\radar_rl_project\\runs\\fw_fusion_autoregressive\\fw_fusion_autoregressive\\20261024-162121\\checkpoints\\episode_001000.pt"
+  },
+  "state_count": 1800,
+  "source_seeds": [
+    42,
+    43,
+    44
+  ],
+  "scene_seeds": [
+    31001,
+    31002,
+    31003,
+    31004,
+    31005,
+    31006,
+    31007,
+    31008,
+    31009,
+    31010,
+    31011,
+    31012,
+    31013,
+    31014,
+    31015,
+    31016,
+    31017,
+    31018,
+    31019,
+    31020,
+    31021,
+    31022,
+    31023,
+    31024,
+    31025,
+    31026,
+    31027,
+    31028,
+    31029,
+    31030
+  ],
+  "stride": 5,
+  "full_step": true,
+  "comparisons": [
+    {
+      "episode": 700,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.20604891315658783,
+        "median": 0.24421241879463196,
+        "p95": 0.3025008752942085,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 6.326586557436852,
+        "median": 6.414881168796287,
+        "p95": 14.721918130492226,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 7.155729774639863,
+        "median": 5.802654307495523,
+        "p95": 16.961675886533236,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 37.35042402307106,
+        "median": 30.272414328946756,
+        "p95": 88.48718125085097,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 37.38799111196592,
+        "median": 30.36964410932908,
+        "p95": 88.48718125085134,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.17222222222222222,
+      "angle_under_5_deg": 0.46055555555555555,
+      "angle_under_10_deg": 0.655,
+      "full_angle_scene_bootstrap_95ci": [
+        6.828223282785628,
+        7.500831086333954
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.20570653611548348,
+        "median": 0.24376747012138367,
+        "p95": 0.3034802764654159,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 6.6976959787875945,
+        "median": 6.625129556837969,
+        "p95": 15.245922302290332,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 7.631542484816804,
+        "median": 6.4020717534793,
+        "p95": 17.258827118043374,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 39.84878008154921,
+        "median": 33.41710368959703,
+        "p95": 90.02574904177455,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 39.86669826684724,
+        "median": 33.50373372449218,
+        "p95": 90.02574904177433,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.11222222222222222,
+      "angle_under_5_deg": 0.4338888888888889,
+      "angle_under_10_deg": 0.6311111111111111,
+      "full_angle_scene_bootstrap_95ci": [
+        7.273246039982156,
+        8.028699487760257
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.2060572166052427,
+        "median": 0.24432289600372314,
+        "p95": 0.3066429376602173,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 10.527095043779134,
+        "median": 8.260580956745308,
+        "p95": 27.490482245486067,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 10.17823650189895,
+        "median": 9.364877784250847,
+        "p95": 22.595681139221654,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 52.94678097383132,
+        "median": 48.97982166978061,
+        "p95": 117.54550967297087,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 52.946780973831345,
+        "median": 48.97982166978052,
+        "p95": 117.5455096729701,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.058888888888888886,
+      "angle_under_5_deg": 0.31666666666666665,
+      "angle_under_10_deg": 0.5288888888888889,
+      "full_angle_scene_bootstrap_95ci": [
+        9.629295957128175,
+        10.739280709763724
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.37802810913158785,
+        "median": 0.3184935599565506,
+        "p95": 0.5785784095525741,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 9.43770190860069,
+        "median": 6.501603719812193,
+        "p95": 37.08976811951515,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 12.136839882578398,
+        "median": 9.152937651530701,
+        "p95": 42.68153338764072,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 62.17051402011649,
+        "median": 47.81468392603908,
+        "p95": 216.678402706516,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 62.43045575213423,
+        "median": 47.8737263851677,
+        "p95": 218.34839356980876,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.03833333333333333,
+      "angle_under_5_deg": 0.24222222222222223,
+      "angle_under_10_deg": 0.6733333333333333,
+      "full_angle_scene_bootstrap_95ci": [
+        10.50614867718889,
+        13.828163229381973
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.3772281394402186,
+        "median": 0.31957633793354034,
+        "p95": 0.5771243214607239,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 10.574596685532091,
+        "median": 7.308652594455699,
+        "p95": 42.37278791367236,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 13.578888379335826,
+        "median": 9.462415339437456,
+        "p95": 46.792961866940395,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 68.85201828116651,
+        "median": 49.468002364257046,
+        "p95": 229.53906868136357,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 69.41420197689602,
+        "median": 49.48880490002401,
+        "p95": 238.25487660673437,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.03833333333333333,
+      "angle_under_5_deg": 0.2061111111111111,
+      "angle_under_10_deg": 0.6227777777777778,
+      "full_angle_scene_bootstrap_95ci": [
+        11.944399969201578,
+        15.219046833141643
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.3830375243640608,
+        "median": 0.330187663435936,
+        "p95": 0.5796867877244949,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 24.948196609440604,
+        "median": 7.301291533209744,
+        "p95": 83.30380725221734,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 29.97582365244239,
+        "median": 10.949862151686943,
+        "p95": 97.3802492231053,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 144.5703462330038,
+        "median": 57.24613342136587,
+        "p95": 450.687190355115,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 144.5703462330038,
+        "median": 57.24613342136591,
+        "p95": 450.6871903551155,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.04055555555555555,
+      "angle_under_5_deg": 0.24222222222222223,
+      "angle_under_10_deg": 0.4477777777777778,
+      "full_angle_scene_bootstrap_95ci": [
+        27.504660286751538,
+        32.33566039652069
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.24015995243357288,
+        "median": 0.2687057554721832,
+        "p95": 0.42919910699129105,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 7.434636256338564,
+        "median": 4.920122437523924,
+        "p95": 28.343112811335164,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 13.98438735639454,
+        "median": 11.518081914194504,
+        "p95": 35.03736991622711,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 72.01920431735634,
+        "median": 60.106201639937936,
+        "p95": 180.31057939177495,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 72.22787961333007,
+        "median": 60.2070363821579,
+        "p95": 180.61007026775832,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.02388888888888889,
+      "angle_under_5_deg": 0.12277777777777778,
+      "angle_under_10_deg": 0.3827777777777778,
+      "full_angle_scene_bootstrap_95ci": [
+        12.608985787703991,
+        15.45328336665509
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.24031492085092598,
+        "median": 0.2687378227710724,
+        "p95": 0.4315111085772514,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 8.178968552698285,
+        "median": 5.262298472491233,
+        "p95": 29.64048667636717,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 14.773907853860614,
+        "median": 11.899447756987193,
+        "p95": 34.87776896039947,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 75.59528158227246,
+        "median": 62.15635600871414,
+        "p95": 178.30137601732034,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 76.09899962214222,
+        "median": 62.19344773653616,
+        "p95": 179.812994721003,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.015555555555555555,
+      "angle_under_5_deg": 0.09333333333333334,
+      "angle_under_10_deg": 0.345,
+      "full_angle_scene_bootstrap_95ci": [
+        13.525383690514138,
+        16.02190065816635
+      ]
+    },
+    {
+      "episode": 700,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.24187494924085007,
+        "median": 0.2732695937156677,
+        "p95": 0.43048984557390213,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 19.468922555742093,
+        "median": 6.513088842392497,
+        "p95": 59.30633402069526,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 29.037386032359965,
+        "median": 15.429799934752467,
+        "p95": 82.07761889842169,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 142.50524726199944,
+        "median": 80.54633370712872,
+        "p95": 393.94198421858226,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 142.50524726199941,
+        "median": 80.54633370712877,
+        "p95": 393.94198421858215,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.0033333333333333335,
+      "angle_under_5_deg": 0.03111111111111111,
+      "angle_under_10_deg": 0.1361111111111111,
+      "full_angle_scene_bootstrap_95ci": [
+        26.47792887400357,
+        31.550081481569407
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.20959766131722266,
+        "median": 0.219718798995018,
+        "p95": 0.2501689627766609,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 5.011431589474299,
+        "median": 2.9798921169801114,
+        "p95": 13.056333909385133,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 6.010348176539715,
+        "median": 4.749640506515564,
+        "p95": 13.894698465665575,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 31.555610296500113,
+        "median": 24.861939421071188,
+        "p95": 72.73540795905495,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 31.4156097928208,
+        "median": 24.86193942106989,
+        "p95": 72.57432729923612,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.20777777777777778,
+      "angle_under_5_deg": 0.5194444444444445,
+      "angle_under_10_deg": 0.7405555555555555,
+      "full_angle_scene_bootstrap_95ci": [
+        5.6866133245030985,
+        6.389489453956292
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.20924397623373403,
+        "median": 0.21891949325799942,
+        "p95": 0.25150636285543443,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 5.463340804863903,
+        "median": 3.3172610691721065,
+        "p95": 13.716708099673703,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 6.434373829481564,
+        "median": 5.077637068096401,
+        "p95": 14.24880669242761,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 33.5850219322321,
+        "median": 26.54998701999063,
+        "p95": 74.41447078645308,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 33.62299118667128,
+        "median": 26.577746210579797,
+        "p95": 74.41447078645328,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.15611111111111112,
+      "angle_under_5_deg": 0.49777777777777776,
+      "angle_under_10_deg": 0.7216666666666667,
+      "full_angle_scene_bootstrap_95ci": [
+        5.9364908834259875,
+        7.019156753329039
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.21013662088248464,
+        "median": 0.22019564360380173,
+        "p95": 0.2518142879009247,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 10.296526288655567,
+        "median": 8.789202387997978,
+        "p95": 28.188940477243676,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 10.971080832573595,
+        "median": 10.146812543194358,
+        "p95": 26.90475425593296,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 57.1273799797457,
+        "median": 53.059185904573596,
+        "p95": 139.58224281313966,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 57.12737997974571,
+        "median": 53.05918590457312,
+        "p95": 139.5822428131372,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.056666666666666664,
+      "angle_under_5_deg": 0.29944444444444446,
+      "angle_under_10_deg": 0.49444444444444446,
+      "full_angle_scene_bootstrap_95ci": [
+        10.303605588856048,
+        11.6574335065716
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.4506327685713768,
+        "median": 0.44559913873672485,
+        "p95": 0.6402939260005951,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 10.5802025484534,
+        "median": 4.365804251422137,
+        "p95": 50.34238284773037,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 14.53013140310816,
+        "median": 10.347358732702187,
+        "p95": 58.541364776742725,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 73.6951776190735,
+        "median": 54.10112597709569,
+        "p95": 293.2126596786573,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 73.84424981444008,
+        "median": 54.10504773857845,
+        "p95": 293.3616711040452,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.05722222222222222,
+      "angle_under_5_deg": 0.2927777777777778,
+      "angle_under_10_deg": 0.4438888888888889,
+      "full_angle_scene_bootstrap_95ci": [
+        12.45107939578176,
+        16.57938761304179
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.4494408820817868,
+        "median": 0.44554169476032257,
+        "p95": 0.6374761134386062,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 12.135582355020489,
+        "median": 4.526696708260234,
+        "p95": 61.30593867443478,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 16.10060366074288,
+        "median": 10.512065445773,
+        "p95": 64.1445956528131,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 80.64599692672682,
+        "median": 54.91942582674003,
+        "p95": 311.4707300123584,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 81.32848581303917,
+        "median": 54.96388039523358,
+        "p95": 318.5933555284522,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.05555555555555555,
+      "angle_under_5_deg": 0.2588888888888889,
+      "angle_under_10_deg": 0.405,
+      "full_angle_scene_bootstrap_95ci": [
+        14.095662353223663,
+        18.214208476729024
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.4558406459457344,
+        "median": 0.4576088786125183,
+        "p95": 0.641211423277855,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 30.56642507184265,
+        "median": 4.789570836034816,
+        "p95": 96.27755861963175,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 36.820052674486185,
+        "median": 12.185909534063306,
+        "p95": 106.42795203767935,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 172.39077738042238,
+        "median": 63.68508245410706,
+        "p95": 480.5259147848191,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 172.3907773804224,
+        "median": 63.685082454106755,
+        "p95": 480.52591478481924,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.0033333333333333335,
+      "angle_under_5_deg": 0.20833333333333334,
+      "angle_under_10_deg": 0.31722222222222224,
+      "full_angle_scene_bootstrap_95ci": [
+        34.4704234477724,
+        38.93717493274747
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.31821739023344386,
+        "median": 0.39563629031181335,
+        "p95": 0.5071421355009079,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 9.460056844450413,
+        "median": 4.150776528124489,
+        "p95": 40.031953373179824,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 15.317055958591459,
+        "median": 13.136937559903966,
+        "p95": 46.25088649456827,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 78.32642316412853,
+        "median": 68.53247022901414,
+        "p95": 233.56191819604882,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 78.60712146164519,
+        "median": 68.63427391950836,
+        "p95": 235.6473192066971,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.03,
+      "angle_under_5_deg": 0.15166666666666667,
+      "angle_under_10_deg": 0.3427777777777778,
+      "full_angle_scene_bootstrap_95ci": [
+        13.685624504729557,
+        16.93088584590198
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.3179474439016647,
+        "median": 0.3952895551919937,
+        "p95": 0.5089105606079102,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 10.57518644140996,
+        "median": 4.300247506335281,
+        "p95": 44.700468990616365,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 16.38035912477602,
+        "median": 13.228404703377624,
+        "p95": 48.56217638582506,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 83.12335341049052,
+        "median": 68.99474876928099,
+        "p95": 242.4812877883038,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 83.72577024683392,
+        "median": 69.1100291499512,
+        "p95": 246.72810215613623,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.02277777777777778,
+      "angle_under_5_deg": 0.12555555555555556,
+      "angle_under_10_deg": 0.31277777777777777,
+      "full_angle_scene_bootstrap_95ci": [
+        14.872754406627106,
+        17.91242091639551
+      ]
+    },
+    {
+      "episode": 975,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.32112422635157906,
+        "median": 0.4035235047340393,
+        "p95": 0.508512020111084,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 24.733949343447357,
+        "median": 6.740613668671336,
+        "p95": 72.99897585908856,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 32.654912533376226,
+        "median": 15.724774167917564,
+        "p95": 88.90283347312936,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 157.6591606495963,
+        "median": 82.0765664792531,
+        "p95": 420.182459548543,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 157.65916064959634,
+        "median": 82.07656647925327,
+        "p95": 420.1824595485431,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.011666666666666667,
+      "angle_under_5_deg": 0.07611111111111112,
+      "angle_under_10_deg": 0.205,
+      "full_angle_scene_bootstrap_95ci": [
+        30.362493901226525,
+        34.976052915269484
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.19425216853204702,
+        "median": 0.20096802711486816,
+        "p95": 0.23950688168406487,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 4.7354570144331545,
+        "median": 2.515848716857554,
+        "p95": 13.219652952038485,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 5.82329171541534,
+        "median": 4.251349262281419,
+        "p95": 13.953570914344452,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 30.419619618362177,
+        "median": 22.199932093069542,
+        "p95": 72.88030970238586,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 30.43931583422379,
+        "median": 22.254906460394274,
+        "p95": 72.88030970238583,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.21222222222222223,
+      "angle_under_5_deg": 0.5494444444444444,
+      "angle_under_10_deg": 0.7405555555555555,
+      "full_angle_scene_bootstrap_95ci": [
+        5.497871207356599,
+        6.168309405929291
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.19400660132368405,
+        "median": 0.2012721747159958,
+        "p95": 0.2399054229259491,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 5.139060768971587,
+        "median": 2.793336540942657,
+        "p95": 13.716313782315032,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 6.209472660419984,
+        "median": 4.575113530086569,
+        "p95": 14.228941924692586,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 32.42434541012149,
+        "median": 23.920639691531427,
+        "p95": 74.31126121150635,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 32.45116266392526,
+        "median": 23.948874674295016,
+        "p95": 74.31126121150666,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.1688888888888889,
+      "angle_under_5_deg": 0.5255555555555556,
+      "angle_under_10_deg": 0.7194444444444444,
+      "full_angle_scene_bootstrap_95ci": [
+        5.731864502729996,
+        6.770269746376794
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 42,
+      "right_seed": 43,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.1947014769828982,
+        "median": 0.2045733779668808,
+        "p95": 0.23931979611516,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 9.565072099315644,
+        "median": 8.646624682325056,
+        "p95": 25.75621993292095,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 10.17046153900203,
+        "median": 9.46017678060775,
+        "p95": 25.245422262029614,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 53.01717148790393,
+        "median": 49.47712376250546,
+        "p95": 131.11803713116802,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 53.01717148790393,
+        "median": 49.47712376250429,
+        "p95": 131.11803713116728,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.05388888888888889,
+      "angle_under_5_deg": 0.3038888888888889,
+      "angle_under_10_deg": 0.5283333333333333,
+      "full_angle_scene_bootstrap_95ci": [
+        9.474517736642685,
+        10.910622012000871
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.4094008618676,
+        "median": 0.4052206426858902,
+        "p95": 0.6101547837257385,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 9.930696841198987,
+        "median": 4.716909486603766,
+        "p95": 46.54062841605848,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 13.783402085716755,
+        "median": 10.396037517066251,
+        "p95": 53.35386878453055,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 70.0164816272987,
+        "median": 54.348158102875445,
+        "p95": 268.5909033026529,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 70.31204440611278,
+        "median": 54.35888595942765,
+        "p95": 269.37530594977295,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.06111111111111111,
+      "angle_under_5_deg": 0.3016666666666667,
+      "angle_under_10_deg": 0.43222222222222223,
+      "full_angle_scene_bootstrap_95ci": [
+        11.853805636318143,
+        15.731086387347341
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.408282709726029,
+        "median": 0.4050328880548477,
+        "p95": 0.6072514355182648,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 11.38977617643128,
+        "median": 4.847669718468794,
+        "p95": 56.079769598312666,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 15.266013665633904,
+        "median": 10.594314983641548,
+        "p95": 60.199121293431894,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 76.76957237976532,
+        "median": 55.339132047839335,
+        "p95": 294.7006599592958,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 77.40544513330056,
+        "median": 55.39271297796519,
+        "p95": 300.9024511829079,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.05444444444444444,
+      "angle_under_5_deg": 0.26222222222222225,
+      "angle_under_10_deg": 0.39444444444444443,
+      "full_angle_scene_bootstrap_95ci": [
+        13.335004753852402,
+        17.314947493138828
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 42,
+      "right_seed": 44,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.41454318264292345,
+        "median": 0.4168125092983246,
+        "p95": 0.6110384821891784,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 28.941373764600343,
+        "median": 4.819182185398365,
+        "p95": 87.29460368624456,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 35.109128206348934,
+        "median": 11.922320320098214,
+        "p95": 99.06428271503738,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 165.76790270156746,
+        "median": 62.31256182822318,
+        "p95": 456.4619154875269,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 165.76790270156746,
+        "median": 62.31256182822348,
+        "p95": 456.46191548752944,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.0022222222222222222,
+      "angle_under_5_deg": 0.21055555555555555,
+      "angle_under_10_deg": 0.30833333333333335,
+      "full_angle_scene_bootstrap_95ci": [
+        32.78639191753815,
+        37.24782687078374
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 42,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.3013971051077048,
+        "median": 0.37472039461135864,
+        "p95": 0.49325585663318633,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 9.188129351650856,
+        "median": 4.205592717461846,
+        "p95": 38.06214643651632,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 15.048995172614081,
+        "median": 13.15257929375242,
+        "p95": 44.151555713948156,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 77.07540983569493,
+        "median": 68.61192613184375,
+        "p95": 223.99465016928227,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 77.34424819643264,
+        "median": 68.71563561460924,
+        "p95": 225.49948892181743,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.030555555555555555,
+      "angle_under_5_deg": 0.15611111111111112,
+      "angle_under_10_deg": 0.34833333333333333,
+      "full_angle_scene_bootstrap_95ci": [
+        13.458446469513383,
+        16.627658423591434
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 43,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.30125362722617055,
+        "median": 0.37454745173454285,
+        "p95": 0.4948280245065689,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 10.24849636916288,
+        "median": 4.368367233966849,
+        "p95": 42.49837268171362,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 16.069223085572393,
+        "median": 13.29658548908878,
+        "p95": 46.12177236648663,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 81.69929883399487,
+        "median": 69.37405673375441,
+        "p95": 232.6192170308942,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 82.27228021546922,
+        "median": 69.46463446823182,
+        "p95": 235.02543976924377,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.021666666666666667,
+      "angle_under_5_deg": 0.1272222222222222,
+      "angle_under_10_deg": 0.31666666666666665,
+      "full_angle_scene_bootstrap_95ci": [
+        14.610018235131655,
+        17.479277839509205
+      ]
+    },
+    {
+      "episode": 1000,
+      "left_seed": 43,
+      "right_seed": 44,
+      "source_seed": 44,
+      "samples": 1800,
+      "weight_l2": {
+        "mean": 0.3039837679287626,
+        "median": 0.3832020163536072,
+        "p95": 0.4946857258677483,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "pure_angle_deg": {
+        "mean": 23.97791692734037,
+        "median": 6.729266727249467,
+        "p95": 70.44831611741343,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_angle_deg": {
+        "mean": 31.993972626597234,
+        "median": 15.95102560233533,
+        "p95": 86.89334530293223,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "executed_displacement_gap_m": {
+        "mean": 154.93770999858964,
+        "median": 83.24991915922973,
+        "p95": 412.60744236093905,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "full_step_destination_gap_m": {
+        "mean": 154.9377099985896,
+        "median": 83.24991915922871,
+        "p95": 412.60744236093933,
+        "valid": 1800,
+        "undefined": 0
+      },
+      "angle_under_1_deg": 0.011111111111111112,
+      "angle_under_5_deg": 0.07666666666666666,
+      "angle_under_10_deg": 0.20666666666666667,
+      "full_angle_scene_bootstrap_95ci": [
+        29.718486927886442,
+        34.307463087255535
+      ]
+    }
+  ]
+}

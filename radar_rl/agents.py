@@ -126,6 +126,7 @@ class JointPPOAgent(JointRLAgent):
         self.residual_scale = float(residual_scale)
         self.safety_filter = safety_filter
         self.last_policy_step: Optional[JointPolicyStep] = None
+        self.direct_action = bool(getattr(getattr(policy, "actor", None), "direct_action", False))
 
     def act(self, state: JointRadarState, *, deterministic: bool = False) -> list[RadarAction]:
         actions, policy_step = self.act_with_details(state, deterministic=deterministic)
@@ -159,20 +160,25 @@ class JointPPOAgent(JointRLAgent):
         log_probs = _as_numpy(log_probs, "log_probs")
         value = _scalar(value, "value")
         count = len(state.detector_positions)
-        if policy_actions.shape != (count, 6) or not np.all(np.isfinite(policy_actions)):
-            raise ValueError("policy actions must have finite shape (num_agents, 6).")
+        action_dim = 3 if self.direct_action else 6
+        direction_start = 0 if self.direct_action else 3
+        if policy_actions.shape != (count, action_dim) or not np.all(np.isfinite(policy_actions)):
+            raise ValueError(f"policy actions must have finite shape (num_agents, {action_dim}).")
         if log_probs.shape != (count,) or not np.all(np.isfinite(log_probs)):
             raise ValueError("policy log_probs must have finite shape (num_agents,).")
         if movement_fraction_override is not None:
             if not np.isfinite(movement_fraction_override) or not 0.0 <= movement_fraction_override <= 1.0:
                 raise ValueError("movement_fraction_override must be finite and in [0, 1].")
-            policy_actions[:, 5] = 2.0 * float(movement_fraction_override) - 1.0
+            policy_actions[:, -1] = 2.0 * float(movement_fraction_override) - 1.0
         if zero_directional_residual:
+            if self.direct_action:
+                raise ValueError("Direct actions have no directional residual to zero.")
             policy_actions[:, 3:5] = 0.0
 
-        weights, residual_logits = policy_actions[:, :3], policy_actions[:, 3:5]
-        movement_fraction = np.clip((policy_actions[:, 5] + 1.0) / 2.0, 0.0, 1.0)
-        residual = self.residual_scale * residual_logits
+        weights = policy_actions[:, :direction_start]
+        residual_logits = policy_actions[:, direction_start:direction_start + 2]
+        movement_fraction = np.clip((policy_actions[:, -1] + 1.0) / 2.0, 0.0, 1.0)
+        residual = (1.0 if self.direct_action else self.residual_scale) * residual_logits
         residual_std = None
         dirichlet_concentration = None
         diagnostics = getattr(self.policy, "action_diagnostics", None)
@@ -194,7 +200,7 @@ class JointPPOAgent(JointRLAgent):
                 dirichlet_concentration = _as_numpy(diagnostic_values["dirichlet_concentration"], "dirichlet_concentration")
                 if dirichlet_concentration.shape != (count, 3) or not np.all(np.isfinite(dirichlet_concentration)):
                     raise ValueError("policy dirichlet_concentration must have finite shape (num_agents, 3).")
-        base_direction = np.sum(weights[:, :, None] * state.physical_directions, axis=1)
+        base_direction = np.zeros((count, 2)) if self.direct_action else np.sum(weights[:, :, None] * state.physical_directions, axis=1)
         direction = base_direction + residual
         norm = np.linalg.norm(direction, axis=1, keepdims=True)
         direction = np.divide(direction, norm, out=np.zeros_like(direction), where=norm > 1e-12)
@@ -223,7 +229,7 @@ class JointPPOAgent(JointRLAgent):
                 # matching the physical action executed by the environment.
                 safe_distance = np.linalg.norm(local_destination[:, :2] - current_enu[:, :2], axis=1)
                 safe_fraction = np.clip(safe_distance / np.maximum(state.action_distances_m, 1e-12), 0.0, 1.0)
-                safe_actions[:, 5] = np.clip(2.0 * safe_fraction - 1.0, -1.0 + 1e-6, 1.0 - 1e-6)
+                safe_actions[:, -1] = np.clip(2.0 * safe_fraction - 1.0, -1.0 + 1e-6, 1.0 - 1e-6)
         destinations = enu_to_lla(local_destination, state.reference_lla)
         actions = [
             RadarAction(destination=destination, reference_lla=state.reference_lla, local_destination=local)

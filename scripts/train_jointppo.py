@@ -80,6 +80,8 @@ def safety_setting(config: dict, name: str, default):
 def build_agent(config: dict, state, device: str) -> JointPPOAgent:
     count = len(state.detector_positions)
     observation_dim = state.policy_observations.shape[1]
+    action_parameterization = str(setting(config, "action_parameterization", "physical_fusion"))
+    physical_direction_dim = 0 if action_parameterization == "direct" else 6
     actor = JointTransformerActor(
         observation_dim,
         num_agents=count,
@@ -93,16 +95,17 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         task_attention_heads=config.get("task_cross_attention", {}).get("num_heads"),
         architecture=str(setting(config, "actor_architecture", "additive_previous_action")),
         global_context_dim=int(setting(config, "actor_global_context_dim", 0)),
+        action_parameterization=action_parameterization,
     )
     critic = CentralizedCritic(
-        observation_dim, 6, count, global_state_dim=len(state.global_state),
+        observation_dim, physical_direction_dim, count, global_state_dim=len(state.global_state),
         hidden_dim=int(setting(config, "critic_hidden_dim", 256)),
     )
     safety_enabled = bool(safety_setting(config, "enabled", False))
     safety_critic = None
     if safety_enabled:
         safety_critic = SafetyCritic(
-            observation_dim, 6, actor.action_dim, count, global_state_dim=len(state.global_state),
+            observation_dim, physical_direction_dim, actor.action_dim, count, global_state_dim=len(state.global_state),
             hidden_dim=int(safety_setting(config, "critic_hidden_dim", 128)),
         )
     policy = JointPPO(
@@ -448,6 +451,15 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             "update_batch_steps": update_batch_steps,
             **update_metrics,
         }
+        if agent.policy.actor.direct_action:
+            for old, new in (
+                ("mean_residual_std", "mean_raw_direction_std"),
+                ("p95_residual_std", "p95_raw_direction_std"),
+                ("max_residual_std", "max_raw_direction_std"),
+                ("residual_saturation_rate", "raw_direction_saturation_rate"),
+                ("mean_abs_squashed_residual", "mean_abs_raw_direction"),
+            ):
+                row[new] = row.pop(old)
         history.append(row)
         print(json.dumps(row, ensure_ascii=False))
         if should_update:

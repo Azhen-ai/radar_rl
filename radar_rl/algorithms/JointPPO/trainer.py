@@ -29,6 +29,9 @@ def _actor_groups(actor: JointTransformerActor) -> dict[str, list[tuple[str, sli
         ("movement_std_head", "residual_log_std_output.", slice(actor.residual_dim, None)),
     ):
         groups[group] = [(name, row_slice) for name, _ in actor.named_parameters() if name.startswith(prefix)]
+    if actor.direct_action:
+        groups["raw_direction_mean_head"] = groups.pop("directional_mean_head")
+        groups["raw_direction_std_head"] = groups.pop("directional_std_head")
     return {name: entries for name, entries in groups.items() if entries}
 
 
@@ -87,10 +90,14 @@ class JointPPO:
         residual_std = residual_distribution.scale
         if torch.as_tensor(observations).ndim == 2:
             residual_std = residual_std.squeeze(0)
-        concentration = weight_distribution.concentration
+        concentration = None if weight_distribution is None else weight_distribution.concentration
         if torch.as_tensor(observations).ndim == 2:
-            concentration = concentration.squeeze(0)
-        return {"residual_std": residual_std, "dirichlet_concentration": concentration}
+            if concentration is not None:
+                concentration = concentration.squeeze(0)
+        result = {"residual_std": residual_std}
+        if concentration is not None:
+            result["dirichlet_concentration"] = concentration
+        return result
 
     def set_entropy_coef(self, value: float) -> None:
         if not isinstance(value, (int, float)) or not torch.isfinite(torch.tensor(value)) or value < 0.0:
@@ -234,8 +241,10 @@ class JointPPO:
                 result[f"parameter_update_relative_{group}"] = norm / max(parameter_norms[group], 1e-12)
             probe_after = self._probe_mean_actions(probe_obs, probe_dirs, probe_kwargs)
             difference = (probe_after - probe_before).abs()
-            result["probe_weight_abs_change"] = float(difference[..., :self.actor.weight_dim].mean())
-            result["probe_directional_residual_abs_change"] = float(difference[..., self.actor.weight_dim:self.actor.weight_dim + self.actor.residual_dim].mean())
+            if self.actor.weight_dim:
+                result["probe_weight_abs_change"] = float(difference[..., :self.actor.weight_dim].mean())
+            direction_metric = "probe_raw_direction_abs_change" if self.actor.direct_action else "probe_directional_residual_abs_change"
+            result[direction_metric] = float(difference[..., self.actor.weight_dim:self.actor.weight_dim + self.actor.residual_dim].mean())
             result["probe_movement_fraction_abs_change"] = float(difference[..., -self.actor.movement_dim:].mean() / 2)
         return result
 

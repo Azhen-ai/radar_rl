@@ -1,0 +1,14 @@
+# Direct-Action PPO baseline: identical observations, no physical direction
+# vectors in actor/value critic/safety critic; raw 2-D direction + step output.
+extends: fw_fusion_autoregressive.yaml
+
+training:
+  joint_ppo:
+    action_parameterization: direct
+    # No Dirichlet branch. Keep continuous exploration coefficients/annealing
+    # equal to FW fusion. Direction std bounds are inherited (0.05, 0.75).
+    entropy_coef: 0.0
+    entropy_coef_final: 0.0
+    # The residual-specific std-target regularizer is absent for raw headings.
+    residual_std_target: null
+    residual_std_penalty: 0.0

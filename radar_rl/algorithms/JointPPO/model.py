@@ -99,8 +99,13 @@ class JointTransformerActor(nn.Module):
         task_attention_heads: int | None = None,
         architecture: str = "additive_previous_action",
         global_context_dim: int = 0,
+        action_parameterization: str = "physical_fusion",
     ) -> None:
         super().__init__()
+        if action_parameterization not in {"physical_fusion", "direct"}:
+            raise ValueError("Unknown action_parameterization")
+        self.action_parameterization = action_parameterization
+        self.direct_action = action_parameterization == "direct"
         if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, movement_dim, hidden_dim, num_layers, num_heads) <= 0:
             raise ValueError("network dimensions must be positive.")
         if not isinstance(global_context_dim, int) or global_context_dim < 0:
@@ -114,12 +119,12 @@ class JointTransformerActor(nn.Module):
         self.architecture = architecture
         if weight_dim != 3:
             raise ValueError("weight_dim must be 3 for [w_det, w_loc, w_spoof].")
-        self.physical_direction_dim = physical_direction_dim
-        self.weight_dim, self.residual_dim, self.movement_dim = weight_dim, residual_dim, movement_dim
+        self.physical_direction_dim = 0 if self.direct_action else physical_direction_dim
+        self.weight_dim, self.residual_dim, self.movement_dim = (0 if self.direct_action else weight_dim), residual_dim, movement_dim
         # The final bounded component is a movement-fraction logit.  Mapping
         # it from [-1, 1] to [0, 1] lets the policy reproduce a filter's
         # shortest safe destination rather than only its heading.
-        self.action_dim = weight_dim + residual_dim + movement_dim
+        self.action_dim = self.weight_dim + residual_dim + movement_dim
         if not math.isfinite(min_residual_std) or min_residual_std <= 0.0:
             raise ValueError("min_residual_std must be a positive finite number.")
         if max_residual_std is not None and (not math.isfinite(max_residual_std) or max_residual_std <= min_residual_std):
@@ -133,7 +138,8 @@ class JointTransformerActor(nn.Module):
             raise ValueError("task_attention_heads must divide hidden_dim when task_cross_attention is enabled.")
         if self.architecture == "additive_previous_action":
             self.observation_embedding = nn.Linear(observation_dim, hidden_dim)
-            self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
+            if not self.direct_action:
+                self.direction_embedding = nn.Linear(physical_direction_dim, hidden_dim)
             self.previous_action_embedding = nn.Linear(self.action_dim, hidden_dim)
             self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
         else:
@@ -141,10 +147,11 @@ class JointTransformerActor(nn.Module):
             # action tokens make prior joint decisions explicit Transformer
             # inputs rather than adding only a_{i-1} to state token i.
             self.observation_encoder = nn.Sequential(nn.Linear(observation_dim, hidden_dim), nn.GELU())
-            self.direction_encoder = nn.Sequential(nn.Linear(physical_direction_dim, hidden_dim), nn.GELU())
+            if not self.direct_action:
+                self.direction_encoder = nn.Sequential(nn.Linear(physical_direction_dim, hidden_dim), nn.GELU())
             self.agent_embedding = nn.Embedding(num_agents, hidden_dim)
             self.fusion = nn.Sequential(
-                nn.Linear(3 * hidden_dim, hidden_dim), nn.GELU(), nn.LayerNorm(hidden_dim), nn.Linear(hidden_dim, hidden_dim)
+                nn.Linear((2 if self.direct_action else 3) * hidden_dim, hidden_dim), nn.GELU(), nn.LayerNorm(hidden_dim), nn.Linear(hidden_dim, hidden_dim)
             )
             self.action_embedding = nn.Sequential(nn.Linear(self.action_dim, hidden_dim), nn.GELU())
             self.token_type_embedding = nn.Embedding(2, hidden_dim)  # state / action
@@ -161,11 +168,12 @@ class JointTransformerActor(nn.Module):
         self.transformer = nn.TransformerEncoder(block, num_layers=num_layers)
         self.output_norm = nn.LayerNorm(hidden_dim)
         self.global_context_embedding = None if global_context_dim == 0 else nn.Linear(global_context_dim, hidden_dim)
-        self.weight_output = nn.Linear(hidden_dim, weight_dim)
+        if not self.direct_action:
+            self.weight_output = nn.Linear(hidden_dim, weight_dim)
         self.residual_mean_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
         self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
 
-    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, agent_order: tuple[int, ...] | None = None) -> tuple[Dirichlet, SquashedNormal]:
+    def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, agent_order: tuple[int, ...] | None = None) -> tuple[Dirichlet | None, SquashedNormal]:
         """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
 
         Inputs are ``(batch, agents, features)``; unbatched ``(agents,
@@ -186,17 +194,17 @@ class JointTransformerActor(nn.Module):
             previous[:, 1:] = actions[:, :-1]
             tokens = (
                 self.observation_embedding(observations)
-                + self.direction_embedding(physical_directions)
+                + (0 if self.direct_action else self.direction_embedding(physical_directions))
                 + self.previous_action_embedding(previous)
                 + self.agent_embedding(ids)
             )
             state_indices = None
         else:
-            state_tokens = self.fusion(torch.cat((
-                self.observation_encoder(observations),
-                self.direction_encoder(physical_directions),
-                self.agent_embedding(ids),
-            ), dim=-1))
+            modalities = [self.observation_encoder(observations)]
+            if not self.direct_action:
+                modalities.append(self.direction_encoder(physical_directions))
+            modalities.append(self.agent_embedding(ids))
+            state_tokens = self.fusion(torch.cat(modalities, dim=-1))
             action_tokens = self.action_embedding(actions) + self.agent_embedding(ids)
             state_type = self.token_type_embedding(torch.zeros_like(ids))
             action_type = self.token_type_embedding(torch.ones_like(ids))
@@ -226,7 +234,7 @@ class JointTransformerActor(nn.Module):
             attended, _ = self.task_cross_attention_layer(encoded, task_tokens, task_tokens, need_weights=False)
             encoded = self.task_attention_norm(encoded + attended)
         encoded = self.output_norm(encoded)
-        concentration = torch.nn.functional.softplus(self.weight_output(encoded)) + self.concentration_floor
+        concentration = None if self.direct_action else torch.nn.functional.softplus(self.weight_output(encoded)) + self.concentration_floor
         residual_mean = self.residual_mean_output(encoded)
         raw_residual_std = self.residual_log_std_output(encoded)
         if self.max_residual_std is not None:
@@ -236,7 +244,7 @@ class JointTransformerActor(nn.Module):
             residual_std = self.min_residual_std + (self.max_residual_std - self.min_residual_std) * torch.sigmoid(raw_residual_std)
         else:
             residual_std = torch.nn.functional.softplus(raw_residual_std) + self.min_residual_std
-        return Dirichlet(concentration), SquashedNormal(residual_mean, residual_std)
+        return (None if self.direct_action else Dirichlet(concentration)), SquashedNormal(residual_mean, residual_std)
 
     def sample_actions(self, observations: Tensor, physical_directions: Tensor, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, deterministic: bool = False, agent_order: tuple[int, ...] | None = None) -> tuple[Tensor, Tensor]:
         """Generate actions one radar at a time and return actions/log-probs."""
@@ -246,12 +254,12 @@ class JointTransformerActor(nn.Module):
         for agent_index in range(self.num_agents):
             generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
             weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights, global_context=global_context, agent_order=agent_order)
-            weights = weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index]
+            weights = generated.new_empty(generated.shape[0], 0) if weight_distribution is None else (weight_distribution.mean[:, agent_index] if deterministic else weight_distribution.sample()[:, agent_index])
             residual = residual_distribution.mean[:, agent_index] if deterministic else residual_distribution.sample()[:, agent_index]
             action = torch.cat((weights, residual), dim=-1)
             generated_parts.append(action)
             log_probs.append(
-                weight_distribution.log_prob(weights.unsqueeze(1)).squeeze(1)[:, agent_index]
+                (0 if weight_distribution is None else weight_distribution.log_prob(weights.unsqueeze(1)).squeeze(1)[:, agent_index])
                 + residual_distribution.log_prob(residual.unsqueeze(1)).sum(dim=-1).squeeze(1)[:, agent_index]
             )
         generated = torch.stack(generated_parts, dim=1)
@@ -266,7 +274,7 @@ class JointTransformerActor(nn.Module):
             generated = self._generated_prefix(generated_parts, batch=observations.shape[0], device=observations.device, dtype=observations.dtype)
             weight_distribution, residual_distribution = self(observations, physical_directions, generated, task_weights=task_weights, global_context=global_context)
             generated_parts.append(torch.cat((
-                weight_distribution.mean[:, agent_index], residual_distribution.mean[:, agent_index]
+                generated.new_empty(generated.shape[0], 0) if weight_distribution is None else weight_distribution.mean[:, agent_index], residual_distribution.mean[:, agent_index]
             ), dim=-1))
         generated = torch.stack(generated_parts, dim=1)
         return generated.squeeze(0) if squeezed else generated
@@ -275,14 +283,17 @@ class JointTransformerActor(nn.Module):
         """Teacher-force saved actions and return per-agent log-probs/entropy."""
         weight_distribution, residual_distribution = self(observations, physical_directions, actions, task_weights=task_weights, global_context=global_context)
         weights, residual = actions[..., :self.weight_dim], actions[..., self.weight_dim:]
-        log_prob = weight_distribution.log_prob(weights) + residual_distribution.log_prob(residual).sum(dim=-1)
-        weight_entropy = weight_distribution.entropy()
+        log_prob = residual_distribution.log_prob(residual).sum(dim=-1)
+        if weight_distribution is not None:
+            log_prob = log_prob + weight_distribution.log_prob(weights)
+        weight_entropy = torch.zeros_like(log_prob) if weight_distribution is None else weight_distribution.entropy()
         residual_entropy = residual_distribution.entropy().sum(dim=-1)
         return log_prob, weight_entropy, residual_entropy, residual_distribution.scale
 
     def _inputs(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None) -> tuple[Tensor, Tensor, Tensor, bool]:
-        observations = torch.as_tensor(observations, dtype=torch.float32, device=self.weight_output.weight.device)
-        physical_directions = torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device)
+        observations = torch.as_tensor(observations, dtype=torch.float32, device=self.residual_mean_output.weight.device)
+        physical_directions = (observations.new_empty(*observations.shape[:-1], 0) if self.direct_action
+                               else torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device))
         squeezed = observations.ndim == 2
         if squeezed:
             observations, physical_directions = observations.unsqueeze(0), physical_directions.unsqueeze(0)
@@ -351,6 +362,8 @@ class CentralizedCritic(nn.Module):
     def forward(self, observations: Tensor, physical_directions: Tensor, global_state: Tensor | None = None) -> Tensor:
         observations = torch.as_tensor(observations, dtype=torch.float32, device=self.network[0].weight.device)
         physical_directions = torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device)
+        if self.physical_direction_dim == 0:
+            physical_directions = observations.new_empty(*observations.shape[:-1], 0)
         squeezed = observations.ndim == 2
         if squeezed:
             observations, physical_directions = observations.unsqueeze(0), physical_directions.unsqueeze(0)
@@ -382,6 +395,8 @@ class SafetyCritic(nn.Module):
     def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor, global_state: Tensor | None = None) -> Tensor:
         observations = torch.as_tensor(observations, dtype=torch.float32, device=self.network[0].weight.device)
         physical_directions = torch.as_tensor(physical_directions, dtype=torch.float32, device=observations.device)
+        if self.physical_direction_dim == 0:
+            physical_directions = observations.new_empty(*observations.shape[:-1], 0)
         actions = torch.as_tensor(actions, dtype=torch.float32, device=observations.device)
         squeezed = observations.ndim == 2
         if squeezed:
