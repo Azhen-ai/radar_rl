@@ -1,0 +1,10 @@
+# Input Scaling Ablation: preserve full observations and physical-fusion policy.
+extends: fw_fusion_autoregressive.yaml
+
+training:
+  joint_ppo:
+    input_layout: full_v1
+    input_scaling:
+      enabled: true
+      position_scale_m: 10000.0
+    # Time feature is divided by task.max_steps (100 in this experiment).

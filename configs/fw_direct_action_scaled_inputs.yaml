@@ -1,0 +1,10 @@
+# Identical position/time scaling to fw_fusion_scaled_inputs.yaml.
+# Preserve all scalar physics-derived observations and direct-action semantics.
+extends: fw_direct_action.yaml
+
+training:
+  joint_ppo:
+    input_layout: full_v1
+    input_scaling:
+      enabled: true
+      position_scale_m: 10000.0

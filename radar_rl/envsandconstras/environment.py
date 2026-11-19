@@ -310,6 +310,24 @@ class RadarEnvironment:
                 metrics["detection_probability"], rmse_score,
                 metrics["spoofing_probability"], self.state.step_index / max_steps,
             ), dtype=float)
+        scaling = self._joint_ppo_option("input_scaling", {})
+        if not isinstance(scaling, Mapping):
+            raise TypeError("joint_ppo.input_scaling must be a mapping.")
+        if scaling.get("enabled", False):
+            if self._joint_ppo_option("input_layout", "full_v1") != "full_v1":
+                raise ValueError("Fixed input scaling currently requires input_layout: full_v1.")
+            position_scale = float(scaling.get("position_scale_m", 10_000.0))
+            if not np.isfinite(position_scale) or position_scale <= 0:
+                raise ValueError("input_scaling.position_scale_m must be positive and finite.")
+            max_steps = int(self._task_option("max_steps", 100))
+            if max_steps <= 0:
+                raise ValueError("max_steps must be positive for input scaling.")
+            # Scale network features only. All simulator/safety quantities stay
+            # in physical units, including positions, action distances, margins,
+            # and the finite-difference direction computation.
+            observations[:, :4] /= position_scale
+            observations[:, 4] /= max_steps
+            global_state[:2 * len(detector_positions_enu) + 2] /= position_scale
         task_weights = self._task_attention_weights(metrics)
         dt = float(self._task_option("dt", 1.0))
         return JointRadarState(
