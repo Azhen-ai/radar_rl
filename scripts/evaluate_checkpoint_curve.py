@@ -39,6 +39,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", type=Path, default=None, help="Fallback YAML only for legacy checkpoints without an embedded config.")
     parser.add_argument("--device", default="cpu", help="Torch device for inference.")
     parser.add_argument("--every", type=int, default=1, help="Evaluate every Nth saved checkpoint (default: 1).")
+    parser.add_argument("--checkpoint-selection", choices=("all", "best", "final", "best-and-final"), default="all", help="best uses validation-selected best.pt; final uses the last episode checkpoint.")
+    parser.add_argument("--threads", type=int, default=1, help="Torch CPU threads for small-network inference.")
     parser.add_argument("--force-movement-fraction", type=float, default=None, help="Evaluation-only override for the movement fraction in [0, 1].")
     parser.add_argument("--force-zero-directional-residual", action="store_true", help="Evaluation-only override setting the two directional residual components to zero.")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "reports" / "checkpoint_curve", help="Directory for CSV, manifest, and figure.")
@@ -189,6 +191,9 @@ def _group(rows: list[dict], key: str) -> dict[str, list[dict]]:
 
 def main() -> None:
     options = parse_args()
+    if options.threads < 1:
+        raise ValueError("--threads must be positive.")
+    torch.set_num_threads(options.threads)
     if options.every <= 0:
         raise ValueError("--every must be positive.")
     if len(set(options.seeds)) != len(options.seeds):
@@ -197,13 +202,23 @@ def main() -> None:
         raise ValueError("--force-movement-fraction must be in [0, 1].")
     output = options.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    (output / "test_manifest.json").write_text(json.dumps({"seeds": options.seeds, "deterministic": True, "force_movement_fraction": options.force_movement_fraction, "force_zero_directional_residual": options.force_zero_directional_residual}, indent=2), encoding="utf-8")
+    (output / "test_manifest.json").write_text(json.dumps({"seeds": options.seeds, "deterministic": True, "force_movement_fraction": options.force_movement_fraction, "force_zero_directional_residual": options.force_zero_directional_residual, "checkpoint_selection": options.checkpoint_selection}, indent=2), encoding="utf-8")
 
     scene_rows, summary_rows = [], []
     for run in run_directories(options):
         checkpoints = sorted((run / "checkpoints").glob("episode_*.pt"))[::options.every]
         if not checkpoints:
             raise ValueError(f"No episode_*.pt checkpoints in {run}")
+        if options.checkpoint_selection != "all":
+            final = sorted((run / "checkpoints").glob("episode_*.pt"))[-1]
+            checkpoints = []
+            if options.checkpoint_selection in {"best", "best-and-final"}:
+                best = run / "best.pt"
+                if not best.is_file():
+                    raise FileNotFoundError(best)
+                checkpoints.append(best)
+            if options.checkpoint_selection in {"final", "best-and-final"}:
+                checkpoints.append(final)
         for checkpoint in checkpoints:
             agent, env, episode = load_agent(checkpoint, options.device, options.config)
             results = evaluate(
@@ -220,7 +235,9 @@ def main() -> None:
                 summary[metric] = float(values.mean())
                 summary[f"std_{metric}"] = float(values.std(ddof=0))
             summary_rows.append(summary)
-            print(f"{run.name}  ep {episode:4d}: {rewards.mean():.3f} ± {rewards.std(ddof=0):.3f}")
+            write_csv(output / "per_scene.csv", scene_rows)
+            write_csv(output / "summary.csv", summary_rows)
+            print(f"{run.name} {checkpoint.name} ep {episode:4d}: {rewards.mean():.3f} ± {rewards.std(ddof=0):.3f}", flush=True)
     write_csv(output / "per_scene.csv", scene_rows)
     write_csv(output / "summary.csv", summary_rows)
     plot(summary_rows, output / "reward_curve.png")
