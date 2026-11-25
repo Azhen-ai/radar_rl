@@ -310,12 +310,28 @@ class RadarEnvironment:
                 metrics["detection_probability"], rmse_score,
                 metrics["spoofing_probability"], self.state.step_index / max_steps,
             ), dtype=float)
+        input_layout = self._joint_ppo_option("input_layout", "full_v1")
+        if input_layout == "structured_v1":
+            # Agent-specific positions occur once; target/time occur once in
+            # shared context. Derived task features are explicitly opt-in.
+            physics_observations = bool(self._joint_ppo_option("physics_observations", False))
+            observations = detector_positions_enu[:, :2].copy()
+            if physics_observations:
+                physical_features = physical_features[:, (0, 1, 5, 6)]
+                global_state = np.array([*target_position_enu[:2], float(self.state.step_index),
+                                        metrics["detection_probability"], rmse_score,
+                                        metrics["spoofing_probability"]], dtype=float)
+            else:
+                physical_features = np.empty((len(detector_positions_enu), 0))
+                global_state = np.array([*target_position_enu[:2], float(self.state.step_index)], dtype=float)
+            if task_context is not None:
+                raise ValueError("structured_v1 does not support task-derived context; use the legacy layout.")
         scaling = self._joint_ppo_option("input_scaling", {})
         if not isinstance(scaling, Mapping):
             raise TypeError("joint_ppo.input_scaling must be a mapping.")
         if scaling.get("enabled", False):
-            if self._joint_ppo_option("input_layout", "full_v1") != "full_v1":
-                raise ValueError("Fixed input scaling currently requires input_layout: full_v1.")
+            if input_layout not in {"full_v1", "structured_v1"}:
+                raise ValueError("Fixed input scaling requires full_v1 or structured_v1.")
             position_scale = float(scaling.get("position_scale_m", 10_000.0))
             if not np.isfinite(position_scale) or position_scale <= 0:
                 raise ValueError("input_scaling.position_scale_m must be positive and finite.")
@@ -325,9 +341,14 @@ class RadarEnvironment:
             # Scale network features only. All simulator/safety quantities stay
             # in physical units, including positions, action distances, margins,
             # and the finite-difference direction computation.
-            observations[:, :4] /= position_scale
-            observations[:, 4] /= max_steps
-            global_state[:2 * len(detector_positions_enu) + 2] /= position_scale
+            if input_layout == "structured_v1":
+                observations[:, :2] /= position_scale
+                global_state[:2] /= position_scale
+                global_state[2] /= max_steps
+            else:
+                observations[:, :4] /= position_scale
+                observations[:, 4] /= max_steps
+                global_state[:2 * len(detector_positions_enu) + 2] /= position_scale
         task_weights = self._task_attention_weights(metrics)
         dt = float(self._task_option("dt", 1.0))
         return JointRadarState(

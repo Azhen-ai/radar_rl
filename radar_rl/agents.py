@@ -115,6 +115,11 @@ class JointPPOAgent(JointRLAgent):
     维是已被策略 ``tanh`` 限制在 ``[-1, 1]``、再乘以
     ``residual_scale`` 的二维 residual，最后一维为 ``[-1, 1]`` 的步长
     fraction logit（映射到 ``[0, 1]``）。
+
+    Direct mode uses three coordinates (raw East/North and movement logit).
+    Direct-heading mode uses two (heading/pi and movement logit). The latter
+    has no radial direction coordinate. Legacy diagnostic names such as
+    residual_logits store the directional policy coordinates in direct modes.
     """
 
     def __init__(self, policy: Any, *, residual_scale: float = 0.1, safety_filter: ThreatZoneSafetyFilter | None = None) -> None:
@@ -127,6 +132,7 @@ class JointPPOAgent(JointRLAgent):
         self.safety_filter = safety_filter
         self.last_policy_step: Optional[JointPolicyStep] = None
         self.direct_action = bool(getattr(getattr(policy, "actor", None), "direct_action", False))
+        self.heading_action = bool(getattr(getattr(policy, "actor", None), "heading_action", False))
 
     def act(self, state: JointRadarState, *, deterministic: bool = False) -> list[RadarAction]:
         actions, policy_step = self.act_with_details(state, deterministic=deterministic)
@@ -160,7 +166,8 @@ class JointPPOAgent(JointRLAgent):
         log_probs = _as_numpy(log_probs, "log_probs")
         value = _scalar(value, "value")
         count = len(state.detector_positions)
-        action_dim = 3 if self.direct_action else 6
+        action_dim = 2 if self.heading_action else (3 if self.direct_action else 6)
+        direction_dim = 1 if self.heading_action else 2
         direction_start = 0 if self.direct_action else 3
         if policy_actions.shape != (count, action_dim) or not np.all(np.isfinite(policy_actions)):
             raise ValueError(f"policy actions must have finite shape (num_agents, {action_dim}).")
@@ -176,9 +183,13 @@ class JointPPOAgent(JointRLAgent):
             policy_actions[:, 3:5] = 0.0
 
         weights = policy_actions[:, :direction_start]
-        residual_logits = policy_actions[:, direction_start:direction_start + 2]
+        residual_logits = policy_actions[:, direction_start:direction_start + direction_dim]
         movement_fraction = np.clip((policy_actions[:, -1] + 1.0) / 2.0, 0.0, 1.0)
-        residual = (1.0 if self.direct_action else self.residual_scale) * residual_logits
+        if self.heading_action:
+            angle = np.pi * residual_logits[:, 0]
+            residual = np.column_stack((np.cos(angle), np.sin(angle)))
+        else:
+            residual = (1.0 if self.direct_action else self.residual_scale) * residual_logits
         residual_std = None
         dirichlet_concentration = None
         diagnostics = getattr(self.policy, "action_diagnostics", None)
@@ -193,9 +204,9 @@ class JointPPOAgent(JointRLAgent):
             # The continuous distribution also contains the movement-fraction
             # logit.  Keep the historical residual diagnostics restricted to
             # its two directional coordinates.
-            if residual_std.shape != (count, 3) or not np.all(np.isfinite(residual_std)):
-                raise ValueError("policy residual_std must have finite shape (num_agents, 3).")
-            residual_std = residual_std[:, :2]
+            if residual_std.shape != (count, direction_dim + 1) or not np.all(np.isfinite(residual_std)):
+                raise ValueError("policy standard deviation has incompatible shape.")
+            residual_std = residual_std[:, :direction_dim]
             if "dirichlet_concentration" in diagnostic_values:
                 dirichlet_concentration = _as_numpy(diagnostic_values["dirichlet_concentration"], "dirichlet_concentration")
                 if dirichlet_concentration.shape != (count, 3) or not np.all(np.isfinite(dirichlet_concentration)):

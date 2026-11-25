@@ -1,0 +1,18 @@
+# Shared geometry representation/backbone for the controlled physics study.
+# Agent tokens: radar EN position once per radar. Shared context: target EN
+# position and time once. All positions /10000 m; time /task.max_steps.
+# Full state prefix is visible before any autoregressive action is generated.
+extends: fw_fusion_autoregressive.yaml
+
+training:
+  joint_ppo:
+    input_layout: structured_v1
+    physics_observations: false
+    actor_architecture: state_prefix_action_tokens
+    actor_global_context_dim: auto
+    input_scaling:
+      enabled: true
+      position_scale_m: 10000.0
+    # Do not apply a residual-specific std target in either comparison arm.
+    residual_std_target: null
+    residual_std_penalty: 0.0

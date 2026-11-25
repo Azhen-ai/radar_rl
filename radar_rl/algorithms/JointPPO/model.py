@@ -12,8 +12,8 @@ from torch.distributions import Dirichlet, Normal
 class SquashedNormal:
     """A ``tanh``-transformed diagonal Normal distribution.
 
-    The policy stores and scores the *executed*, bounded residual rather than
-    an unbounded latent logit.  ``entropy`` is a reparameterised one-sample
+    The policy stores and scores bounded policy coordinates before the
+    deterministic direction/step action map. ``entropy`` is a reparameterised one-sample
     estimate of the transformed distribution entropy; Normal has no closed
     form entropy after ``tanh``.
     """
@@ -71,12 +71,12 @@ def combine_physical_directions(weights: Tensor, physical_directions: Tensor, ep
 
 
 class JointTransformerActor(nn.Module):
-    """Autoregressive physics-guided policy for a fixed ordering of agents.
+    """Autoregressive policy with optional physics inputs/action composition.
 
-    Each token contains its local observation, its three physical directions,
-    its agent id, and the *previous* agent action.  The causal mask therefore
-    prevents an agent from using any future action while allowing teacher
-    forced evaluation of a full joint action in one forward pass.
+    Legacy layouts interleave states/actions or add previous actions to states.
+    The state-prefix layout reads all states bidirectionally before causal
+    action queries. No layout exposes the current or future action to its
+    prediction. Direct-heading mode predicts angle and movement fraction.
     """
 
     def __init__(
@@ -102,10 +102,13 @@ class JointTransformerActor(nn.Module):
         action_parameterization: str = "physical_fusion",
     ) -> None:
         super().__init__()
-        if action_parameterization not in {"physical_fusion", "direct"}:
+        if action_parameterization not in {"physical_fusion", "direct", "direct_heading"}:
             raise ValueError("Unknown action_parameterization")
         self.action_parameterization = action_parameterization
-        self.direct_action = action_parameterization == "direct"
+        self.direct_action = action_parameterization in {"direct", "direct_heading"}
+        self.heading_action = action_parameterization == "direct_heading"
+        if self.heading_action:
+            residual_dim = 1
         if min(observation_dim, num_agents, physical_direction_dim, weight_dim, residual_dim, movement_dim, hidden_dim, num_layers, num_heads) <= 0:
             raise ValueError("network dimensions must be positive.")
         if not isinstance(global_context_dim, int) or global_context_dim < 0:
@@ -114,8 +117,8 @@ class JointTransformerActor(nn.Module):
             raise ValueError("hidden_dim must be divisible by num_heads.")
         self.observation_dim, self.num_agents = observation_dim, num_agents
         self.global_context_dim = global_context_dim
-        if architecture not in {"additive_previous_action", "fusion_action_tokens"}:
-            raise ValueError("architecture must be 'additive_previous_action' or 'fusion_action_tokens'.")
+        if architecture not in {"additive_previous_action", "fusion_action_tokens", "state_prefix_action_tokens"}:
+            raise ValueError("Unknown actor architecture.")
         self.architecture = architecture
         if weight_dim != 3:
             raise ValueError("weight_dim must be 3 for [w_det, w_loc, w_spoof].")
@@ -174,7 +177,7 @@ class JointTransformerActor(nn.Module):
         self.residual_log_std_output = nn.Linear(hidden_dim, residual_dim + movement_dim)
 
     def forward(self, observations: Tensor, physical_directions: Tensor, actions: Tensor | None = None, *, task_weights: Tensor | None = None, global_context: Tensor | None = None, agent_order: tuple[int, ...] | None = None) -> tuple[Dirichlet | None, SquashedNormal]:
-        """Return Dirichlet weights and bounded ``tanh(Normal)`` residuals.
+        """Return optional Dirichlet weights and bounded Gaussian coordinates.
 
         Inputs are ``(batch, agents, features)``; unbatched ``(agents,
         features)`` inputs are accepted too.  ``actions`` contains the actual
@@ -205,15 +208,24 @@ class JointTransformerActor(nn.Module):
                 modalities.append(self.direction_encoder(physical_directions))
             modalities.append(self.agent_embedding(ids))
             state_tokens = self.fusion(torch.cat(modalities, dim=-1))
-            action_tokens = self.action_embedding(actions) + self.agent_embedding(ids)
             state_type = self.token_type_embedding(torch.zeros_like(ids))
             action_type = self.token_type_embedding(torch.ones_like(ids))
             positions = torch.arange(2 * agents, device=observations.device).expand(batch, -1)
             sequence_position = self.sequence_position_embedding(positions)
-            tokens = torch.empty(batch, 2 * agents, state_tokens.shape[-1], device=observations.device)
-            tokens[:, 0::2] = state_tokens + state_type + sequence_position[:, 0::2]
-            tokens[:, 1::2] = action_tokens + action_type + sequence_position[:, 1::2]
-            state_indices = torch.arange(0, 2 * agents, 2, device=observations.device)
+            if self.architecture == "state_prefix_action_tokens":
+                # Read all state tokens before autoregressive action queries.
+                # Query i contains action i-1, never its own/future actions.
+                previous = torch.cat((actions.new_zeros(batch, 1, self.action_dim), actions[:, :-1]), dim=1)
+                queries = self.action_embedding(previous) + self.agent_embedding(ids)
+                tokens = torch.cat((state_tokens + state_type + sequence_position[:, :agents],
+                                    queries + action_type + sequence_position[:, agents:]), dim=1)
+                state_indices = torch.arange(agents, 2 * agents, device=observations.device)
+            else:
+                action_tokens = self.action_embedding(actions) + self.agent_embedding(ids)
+                tokens = torch.empty(batch, 2 * agents, state_tokens.shape[-1], device=observations.device)
+                tokens[:, 0::2] = state_tokens + state_type + sequence_position[:, 0::2]
+                tokens[:, 1::2] = action_tokens + action_type + sequence_position[:, 1::2]
+                state_indices = torch.arange(0, 2 * agents, 2, device=observations.device)
         if self.global_context_embedding is not None:
             context = self._global_context(global_context, batch, observations.device)
             # Shared values are supplied once per joint decision and embedded
@@ -222,6 +234,9 @@ class JointTransformerActor(nn.Module):
             tokens = tokens + self.global_context_embedding(context).unsqueeze(1)
         sequence_length = tokens.shape[1]
         causal_mask = torch.triu(torch.ones(sequence_length, sequence_length, device=tokens.device, dtype=torch.bool), diagonal=1)
+        if self.architecture == "state_prefix_action_tokens":
+            # Bidirectional state context; state tokens cannot read any action.
+            causal_mask[:agents, :agents] = False
         encoded = self.transformer(tokens, mask=causal_mask)
         if state_indices is not None:
             # The distribution for a_i is read at its state token.  Causality

@@ -1,0 +1,11 @@
+# Matched physics-guided arm: same normalized geometry, state-prefix attention,
+# PPO budget, reward and safety pipeline as fw_no_physics.yaml.
+# Additional local features: log-SNR, local Pd, normalized threat margin/rate.
+# Additional shared features: joint Pd, localization score and P_spoof.
+# Physical direction inputs and weight+residual action composition are enabled.
+extends: fw_common_control.yaml
+
+training:
+  joint_ppo:
+    action_parameterization: physical_fusion
+    physics_observations: true

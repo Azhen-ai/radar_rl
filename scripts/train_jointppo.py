@@ -41,6 +41,8 @@ def parse_args() -> argparse.Namespace:
         help="Parent directory; each run is saved in a timestamped child directory.",
     )
     parser.add_argument("--resume", type=Path, default=None, help="Checkpoint created by this script.")
+    parser.add_argument("--init-actor", type=Path, default=None, help="Initialize Actor only from a behavior cloning checkpoint; critics and optimizer start fresh.")
+    parser.add_argument("--init-critic", type=Path, default=None, help="Load a critic pretrained for the given initial actor.")
     parser.add_argument("--seeds", type=int, nargs="+", default=None, help="Training seeds; defaults to training.seeds or training.seed.")
     return parser.parse_args()
 
@@ -81,7 +83,9 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
     count = len(state.detector_positions)
     observation_dim = state.policy_observations.shape[1]
     action_parameterization = str(setting(config, "action_parameterization", "physical_fusion"))
-    physical_direction_dim = 0 if action_parameterization == "direct" else 6
+    physical_direction_dim = 0 if action_parameterization in {"direct", "direct_heading"} else 6
+    context_setting = setting(config, "actor_global_context_dim", 0)
+    actor_context_dim = len(state.global_state) if context_setting == "auto" else int(context_setting)
     actor = JointTransformerActor(
         observation_dim,
         num_agents=count,
@@ -94,7 +98,7 @@ def build_agent(config: dict, state, device: str) -> JointPPOAgent:
         task_cross_attention=bool(config.get("task_cross_attention", {}).get("enabled", False)),
         task_attention_heads=config.get("task_cross_attention", {}).get("num_heads"),
         architecture=str(setting(config, "actor_architecture", "additive_previous_action")),
-        global_context_dim=int(setting(config, "actor_global_context_dim", 0)),
+        global_context_dim=actor_context_dim,
         action_parameterization=action_parameterization,
     )
     critic = CentralizedCritic(
@@ -276,6 +280,8 @@ def _evaluate_checkpoint(agent: JointPPOAgent, config: dict, validation_config: 
 
 
 def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
+    init_actor = getattr(args, "init_actor", None)
+    init_critic = getattr(args, "init_critic", None)
     episodes = args.episodes if args.episodes is not None else int(config.get("training", {}).get("episodes", 100))
     if episodes <= 0:
         raise ValueError("episodes must be positive.")
@@ -287,6 +293,23 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
     state = env.reset(seed=seed, joint=True)
     agent = build_agent(config, state, args.device)
     start_episode = 0
+    if init_actor is not None:
+        saved_actor = torch.load(init_actor, map_location=args.device)
+        source_config = saved_actor.get("config")
+        if not isinstance(source_config, dict):
+            raise ValueError("Actor initialization requires the source configuration.")
+        for key in ("input_layout", "physics_observations", "input_scaling", "actor_architecture", "actor_global_context_dim", "action_parameterization", "hidden_dim", "num_layers", "num_heads"):
+            if setting(source_config, key, None) != setting(config, key, None):
+                raise ValueError(f"Actor initialization configuration mismatch: {key}")
+        agent.policy.actor.load_state_dict(saved_actor["actor"], strict=True)
+    if init_critic is not None:
+        if init_actor is None or args.resume is not None:
+            raise ValueError("--init-critic requires --init-actor and cannot be combined with --resume")
+        import hashlib
+        saved_critic = torch.load(init_critic, map_location=args.device)
+        if saved_critic.get("actor_sha256") != hashlib.sha256(init_actor.read_bytes()).hexdigest():
+            raise ValueError("Critic was pretrained for a different actor checkpoint")
+        agent.policy.critic.load_state_dict(saved_critic["critic"], strict=True)
     if args.resume is not None:
         saved = torch.load(args.resume, map_location=args.device)
         agent.policy.actor.load_state_dict(saved["actor"])
@@ -308,8 +331,12 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
         "seed": seed,
         "config_path": str(args.config.resolve()),
         "resume_checkpoint": None if args.resume is None else str(args.resume.resolve()),
+        "initial_actor_checkpoint": None if init_actor is None else str(init_actor.resolve()),
+        "initial_critic_checkpoint": None if init_critic is None else str(init_critic.resolve()),
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"run_dir={run_dir}")
+    if init_actor is not None:
+        checkpoint(run_dir / "checkpoints" / "episode_000000.pt", agent, -1, config)
     save_interval = int(setting(config, "save_interval", 25))
     gamma, gae_lambda = float(setting(config, "gamma", 0.99)), float(setting(config, "gae_lambda", 0.95))
     entropy_coef_start = float(setting(config, "entropy_coef", 0.01))
@@ -452,12 +479,13 @@ def run_training(args: argparse.Namespace, config: dict, seed: int) -> dict:
             **update_metrics,
         }
         if agent.policy.actor.direct_action:
+            direction_name = "heading" if agent.policy.actor.heading_action else "raw_direction"
             for old, new in (
-                ("mean_residual_std", "mean_raw_direction_std"),
-                ("p95_residual_std", "p95_raw_direction_std"),
-                ("max_residual_std", "max_raw_direction_std"),
-                ("residual_saturation_rate", "raw_direction_saturation_rate"),
-                ("mean_abs_squashed_residual", "mean_abs_raw_direction"),
+                ("mean_residual_std", f"mean_{direction_name}_std"),
+                ("p95_residual_std", f"p95_{direction_name}_std"),
+                ("max_residual_std", f"max_{direction_name}_std"),
+                ("residual_saturation_rate", f"{direction_name}_saturation_rate"),
+                ("mean_abs_squashed_residual", "mean_abs_heading_logit" if agent.policy.actor.heading_action else "mean_abs_raw_direction"),
             ):
                 row[new] = row.pop(old)
         history.append(row)
@@ -495,6 +523,8 @@ def main() -> None:
         raise ValueError("training.seeds must be a non-empty list of integers.")
     if args.resume is not None and len(seeds) != 1:
         raise ValueError("--resume requires exactly one training seed.")
+    if args.resume is not None and args.init_actor is not None:
+        raise ValueError("--resume and --init-actor are mutually exclusive.")
     summaries = [run_training(args, config, int(seed)) for seed in seeds]
     if len(summaries) > 1:
         metrics = ("mean_reward", "mean_detection_probability", "mean_localization_rmse", "mean_spoofing_probability", "termination_rate")

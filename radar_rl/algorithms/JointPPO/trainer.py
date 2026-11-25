@@ -30,8 +30,9 @@ def _actor_groups(actor: JointTransformerActor) -> dict[str, list[tuple[str, sli
     ):
         groups[group] = [(name, row_slice) for name, _ in actor.named_parameters() if name.startswith(prefix)]
     if actor.direct_action:
-        groups["raw_direction_mean_head"] = groups.pop("directional_mean_head")
-        groups["raw_direction_std_head"] = groups.pop("directional_std_head")
+        prefix = "heading" if actor.heading_action else "raw_direction"
+        groups[f"{prefix}_mean_head"] = groups.pop("directional_mean_head")
+        groups[f"{prefix}_std_head"] = groups.pop("directional_std_head")
     return {name: entries for name, entries in groups.items() if entries}
 
 
@@ -243,7 +244,8 @@ class JointPPO:
             difference = (probe_after - probe_before).abs()
             if self.actor.weight_dim:
                 result["probe_weight_abs_change"] = float(difference[..., :self.actor.weight_dim].mean())
-            direction_metric = "probe_raw_direction_abs_change" if self.actor.direct_action else "probe_directional_residual_abs_change"
+            direction_metric = ("probe_heading_logit_abs_change" if self.actor.heading_action else
+                                "probe_raw_direction_abs_change" if self.actor.direct_action else "probe_directional_residual_abs_change")
             result[direction_metric] = float(difference[..., self.actor.weight_dim:self.actor.weight_dim + self.actor.residual_dim].mean())
             result["probe_movement_fraction_abs_change"] = float(difference[..., -self.actor.movement_dim:].mean() / 2)
         return result

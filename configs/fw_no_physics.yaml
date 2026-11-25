@@ -1,0 +1,13 @@
+# Physics-uninformed control. No performance metrics, SNR, threat margins,
+# physical directions or task-derived context reach actor/value/safety networks.
+# Each radar action is [heading_logit, movement_logit] from tanh(Normal).
+# heading=pi*heading_logit; fraction=(movement_logit+1)/2.
+# The task's physics-based reward and external safety filter remain identical.
+extends: fw_common_control.yaml
+
+training:
+  joint_ppo:
+    action_parameterization: direct_heading
+    physics_observations: false
+    entropy_coef: 0.0
+    entropy_coef_final: 0.0

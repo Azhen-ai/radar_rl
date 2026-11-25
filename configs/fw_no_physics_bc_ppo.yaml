@@ -1,0 +1,7 @@
+extends: fw_no_physics.yaml
+
+training:
+  joint_ppo:
+    # One checkpoint per five-episode PPO update for early degradation analysis.
+    save_interval: 5
+    ppo_gradient_diagnostics: true
